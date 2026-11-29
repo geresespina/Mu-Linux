@@ -147,6 +147,15 @@ bool ActionMove_TileWalkable(int x, int y);
 bool ActionMove_TileEscapable(int x, int y);
 bool ActionMove_ResolveLanding(int hx, int hy, int wx, int wy, int& outX, int& outY);
 bool ActionMove_FindEscapeTile(int lx, int ly, int& outX, int& outY);
+bool ActionMove_FindEscapeTileR(int lx, int ly, int radius, int& outX, int& outY);
+
+// MEAMU Train 141: movement-level unstick -- if the hero issues a
+// move while standing on a tile that is not walkable under the A*'s
+// predicate or offers no legal first step (and no route is live),
+// adopt the nearest walkable + escapable tile into every movement
+// anchor, Train 87-style, and let the drive continue from there.
+// Covers every arrival path, not just gate-0 teleport landings.
+bool ActionMove_UnstickIfTrapped(unsigned now);
 
 // MEAMU Train 25: shared double-click pairing (event-path instant fire).
 bool ActionMove_TickDoubleClick(int tileX, int tileY, int uiX, int uiY, unsigned serial);

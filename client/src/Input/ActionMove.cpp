@@ -352,6 +352,7 @@ void StopDrive()
 
 void DirectDriveIssue(int ox, int oy, unsigned now)
 {
+    ActionMove_UnstickIfTrapped(now);   // MEAMU Train 141
     CHARACTER* hero = HeroC();
     const int hx = (int)hero->PositionX;
     const int hy = (int)hero->PositionY;
@@ -775,6 +776,7 @@ bool ActionMove_DirectRouteTo(int tileX, int tileY)
         DAT_083a7c24 != 0 || HeroDead())
         return false;
     if (DashBrakeActive((unsigned)SDL_GetTicks())) return false;
+    ActionMove_UnstickIfTrapped((unsigned)SDL_GetTicks());   // MEAMU Train 141
     CHARACTER* hero = HeroC();
     const int hx = (int)hero->PositionX;
     const int hy = (int)hero->PositionY;
@@ -889,12 +891,12 @@ bool ActionMove_ResolveLanding(int hx, int hy, int wx, int wy, int& outX, int& o
 
 // The 1C guarantee's search: nearest walkable + escapable tile
 // within 4 tiles of a landing that has no step out.
-bool ActionMove_FindEscapeTile(int lx, int ly, int& outX, int& outY)
+bool ActionMove_FindEscapeTileR(int lx, int ly, int radius, int& outX, int& outY)
 {
     int bestScore = 0x7FFFFFFF;
     bool found = false;
-    for (int cx = lx - 4; cx <= lx + 4; ++cx) {
-        for (int cy = ly - 4; cy <= ly + 4; ++cy) {
+    for (int cx = lx - radius; cx <= lx + radius; ++cx) {
+        for (int cy = ly - radius; cy <= ly + radius; ++cy) {
             if (cx == lx && cy == ly) continue;
             if (!LandingWalkable(cx, cy) || !ActionMove_TileEscapable(cx, cy)) continue;
             const int adx = cx > lx ? cx - lx : lx - cx;
@@ -905,6 +907,69 @@ bool ActionMove_FindEscapeTile(int lx, int ly, int& outX, int& outY)
         }
     }
     return found;
+}
+
+bool ActionMove_FindEscapeTile(int lx, int ly, int& outX, int& outY)
+{
+    return ActionMove_FindEscapeTileR(lx, ly, 4, outX, outY);
+}
+
+// ── MEAMU Train 141: movement-level unstick ────────────────────────
+// G, 2026-11-29, after Train 139: "its better but im still getting
+// stuck" -- always near walls / fences, never on open ground, never
+// self-freeing. Train 139's guarantee only runs on gate-0 1C landings
+// and only rescues within 4 tiles. The measured root is wider: the
+// client's Stadium attr grid and the server's disagree on ~40k tiles
+// (server Terrain6.att vs the World7/Terrain7.att this client loads
+// for map 6 -- mid-field at (66,112) the server walks attr 0 where
+// the client reads attr 4), so a server-resolved landing can leave
+// the hero standing on a tile the client's own A* cannot leave, or
+// cannot even stand on, far from any client-walkable tile -- via ANY
+// arrival path (gate warp, 0x11 position set, respawn, dash end, or
+// a landing Train 139 could not rescue). The guarantee therefore
+// moves to the one place every arrival path shares: the next move
+// the hero issues. If no route is live and his tile is not walkable
+// under the A*'s predicate, or offers no legal first step, the
+// adoption Train 87/139 stamp at landings is applied on the spot to
+// the nearest walkable + escapable tile within 12, and the drive
+// continues from there. Invisible, instant, throttled to one
+// adoption per 500 ms.
+static unsigned gUnstickLastMs = 0;
+
+bool ActionMove_UnstickIfTrapped(unsigned now)
+{
+    if (Hero == 0 || HeroDead()) return false;
+    CHARACTER* hero = HeroC();
+    if (hero->Movement != 0) return false;   // a route is being walked
+    if ((int)(now - gUnstickLastMs) < 500) return false;
+    const int hx = (int)hero->PositionX;
+    const int hy = (int)hero->PositionY;
+    if (ActionMove_TileWalkable(hx, hy) && ActionMove_TileEscapable(hx, hy))
+        return false;   // legitimate ground: stop-at-wall stands
+    int ex = 0, ey = 0;
+    if (!ActionMove_FindEscapeTileR(hx, hy, 12, ex, ey)) {
+        ActLog("ACTION: Train141 unstick -- trapped at (%d,%d), no escape tile within 12", hx, hy);
+        gUnstickLastMs = now;
+        return false;
+    }
+    const float wx = ((float)ex + 0.5f) * 100.0f;
+    const float wy = ((float)ey + 0.5f) * 100.0f;
+    hero->Object.Position[0] = wx;
+    hero->Object.Position[1] = wy;
+    hero->Object.Position[2] = RequestTerrainHeight(wx, wy);
+    hero->PositionX = ex;
+    hero->PositionY = ey;
+    hero->PathNum = 0;
+    hero->PathCurrent = 0;
+    hero->PathX[0] = (BYTE)ex;
+    hero->PathY[0] = (BYTE)ey;
+    hero->TargetX = (BYTE)ex;
+    hero->TargetY = (BYTE)ey;
+    ResetDirectDrive();
+    gUnstickLastMs = now;
+    ActLog("ACTION: Train141 unstick -- (%d,%d) has no legal first step; adopting escape tile (%d,%d)",
+           hx, hy, ex, ey);
+    return true;
 }
 
 // MEAMU Train 17 (Feature 3): double-click ground teleport, dash wire
