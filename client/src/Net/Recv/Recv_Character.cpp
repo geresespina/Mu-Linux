@@ -1554,11 +1554,38 @@ void NetRecv_1C(BYTE* Msg, int Size, BYTE hdr, BYTE sub, bool bEncrypted)
         return;
     }
 
-    const BYTE gate = Msg[3], map = Msg[4], gridX = Msg[5];
-    const BYTE gridY = Msg[6], direction = Msg[7];
+    const BYTE gate = Msg[3], map = Msg[4];
+    BYTE gridX = Msg[5];   // Train 139: mutable -- the landing
+    BYTE gridY = Msg[6];   // guarantee below may shift the tile
+    const BYTE direction = Msg[7];
     NetLog("NET: 0x1C Teleport gate=%u map=%u xy=(%u,%u) dir=%u",
            (unsigned)gate, (unsigned)map, (unsigned)gridX,
            (unsigned)gridY, (unsigned)direction);
+
+    // MEAMU Train 139 (G's near-wall teleport stuck, recorded
+    // 2026-11-23 and again 2026-11-29): the landing tile is adopted
+    // verbatim below, but nothing ever checked the hero can MOVE
+    // from it under the client's own pathing law. A server-resolved
+    // landing in a pocket -- every neighbour A*-blocked, or exits
+    // only through corner-cut diagonals -- left the direct drive
+    // with no legal first step in any direction: frozen until the
+    // next teleport. Guarantee: on a same-map landing (gate 0 --
+    // gate landings reload the world, so their attr grid is not
+    // this map's yet), if the tile has no step out, shift the
+    // adoption to the nearest walkable tile that does. The Train
+    // 87 rebase below stamps the rescued tile into every movement
+    // anchor, and the server adopts the claimed origin on the
+    // first move packet exactly as it does for any landing (the
+    // premise Train 87 was built on).
+    if (gate == 0 && !ActionMove_TileEscapable((int)gridX, (int)gridY)) {
+        int ex = 0, ey = 0;
+        if (ActionMove_FindEscapeTile((int)gridX, (int)gridY, ex, ey)) {
+            NetLog("NET: 0x1C Train139 landing (%u,%u) has no step out -- adopting escape tile (%d,%d)",
+                   (unsigned)gridX, (unsigned)gridY, ex, ey);
+            gridX = (BYTE)ex;
+            gridY = (BYTE)ey;
+        }
+    }
 
     // IDA: lo primero es sub_4CD3B0 = devolver el item que se tenga
     // agarrado a su celda (en las dos ramas).

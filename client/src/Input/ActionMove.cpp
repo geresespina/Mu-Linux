@@ -796,6 +796,117 @@ bool ActionMove_DirectRouteTo(int tileX, int tileY)
     return true;
 }
 
+// ── MEAMU Train 139: landing-tile law ──────────────────────────────
+// G's recurring report (first recorded 2026-11-23, again 2026-11-29):
+// "still gets a bit stuck if he lands close to a wall or on/near a
+// tile he cannot go to" -- after a teleport the hero sometimes
+// cannot move AT ALL until he teleports again. Trains 87/89/92 are
+// all present and healthy (landing rebase, flight gate, landing
+// buffers); the hole they never covered is the landing TILE itself:
+//
+//   * The pad marker's landable test (Gamepad's TpTileLandable)
+//     only rejected the 0x04|0x08 bits. The movement A* (PF_AStar)
+//     rejects every attr >= 2 -- so the marker happily rested on,
+//     and fired at, tiles the pathfinder calls walls (attr 0x10,
+//     0x40, 0x11, ...), and it never asked whether the tile has a
+//     way OUT.
+//   * ActionMove_TeleportToPoint (double-click / event teleports)
+//     resolved NOTHING: the raw clicked tile went on the wire.
+//   * The 1C handler adopts the server's landing tile verbatim.
+//     A server-resolved landing in a pocket -- every neighbour
+//     A*-blocked, or exits only through diagonals whose two
+//     orthogonal neighbours are blocked (the A* corner-cut rule)
+//     -- leaves the direct drive with no legal first step in ANY
+//     direction: Path_FindRoute fails all 8 octants, and Train
+//     111's rescue deliberately excludes the drive's 1-tile calls.
+//
+// The law now, shared by every teleport path: a landing tile must
+// be walkable under the A*'s OWN predicate (attr, 0x20 stripped,
+// occupancy 0x02 masked, < 2) AND escapable (at least one of the
+// 8 first steps legal under the A*'s step rules).
+namespace {
+bool LandingWalkable(int x, int y)
+{
+    if (x < 0 || x >= 256 || y < 0 || y >= 256) return false;
+    unsigned int a = ((const unsigned char*)&DAT_0838bc70)[y * 256 + x];
+    if ((a & 0x20) == 0x20) a -= 0x20;
+    a &= ~0x02u;   // occupancy is a body, not terrain (Train 112's rule)
+    return (int)a < 2;
+}
+}  // namespace
+
+bool ActionMove_TileWalkable(int x, int y) { return LandingWalkable(x, y); }
+
+bool ActionMove_TileEscapable(int x, int y)
+{
+    // Same direction tables + corner-cut rule as PF_AStar.
+    static const int DX[8] = { 1, 1, 1, 0, -1, -1, -1,  0 };
+    static const int DY[8] = {-1, 0, 1, 1,  1,  0, -1, -1 };
+    for (int d = 0; d < 8; ++d) {
+        const int nx = x + DX[d], ny = y + DY[d];
+        if (!LandingWalkable(nx, ny)) continue;
+        if ((d & 1) == 0) {   // diagonal: never cut a closed corner
+            if (!LandingWalkable(x + DX[d], y) && !LandingWalkable(x, y + DY[d]))
+                continue;
+        }
+        return true;
+    }
+    return false;
+}
+
+// Nearest tile to (wx,wy) that may be landed on: inside the blink
+// ring around the hero (Chebyshev 1..8, the range every teleport
+// path already enforces), walkable AND escapable. Scoring matches
+// Train 85's resolver (Chebyshev ring around the want, then
+// Manhattan), so the marker and the wire agree.
+bool ActionMove_ResolveLanding(int hx, int hy, int wx, int wy, int& outX, int& outY)
+{
+    auto inRing = [&](int x, int y) {
+        if (x < 0 || x > 255 || y < 0 || y > 255) return false;
+        const int adx = x > hx ? x - hx : hx - x;
+        const int ady = y > hy ? y - hy : hy - y;
+        const int cheb = adx > ady ? adx : ady;
+        return cheb >= 1 && cheb <= 8;
+    };
+    if (inRing(wx, wy) && LandingWalkable(wx, wy) && ActionMove_TileEscapable(wx, wy)) {
+        outX = wx; outY = wy; return true;
+    }
+    int bestScore = 0x7FFFFFFF;
+    bool found = false;
+    for (int cx = wx - 8; cx <= wx + 8; ++cx) {
+        for (int cy = wy - 8; cy <= wy + 8; ++cy) {
+            if (!inRing(cx, cy)) continue;
+            if (!LandingWalkable(cx, cy) || !ActionMove_TileEscapable(cx, cy)) continue;
+            const int adx = cx > wx ? cx - wx : wx - cx;
+            const int ady = cy > wy ? cy - wy : wy - cy;
+            const int cheb = adx > ady ? adx : ady;
+            const int score = cheb * 100 + adx + ady;
+            if (score < bestScore) { bestScore = score; outX = cx; outY = cy; found = true; }
+        }
+    }
+    return found;
+}
+
+// The 1C guarantee's search: nearest walkable + escapable tile
+// within 4 tiles of a landing that has no step out.
+bool ActionMove_FindEscapeTile(int lx, int ly, int& outX, int& outY)
+{
+    int bestScore = 0x7FFFFFFF;
+    bool found = false;
+    for (int cx = lx - 4; cx <= lx + 4; ++cx) {
+        for (int cy = ly - 4; cy <= ly + 4; ++cy) {
+            if (cx == lx && cy == ly) continue;
+            if (!LandingWalkable(cx, cy) || !ActionMove_TileEscapable(cx, cy)) continue;
+            const int adx = cx > lx ? cx - lx : lx - cx;
+            const int ady = cy > ly ? cy - ly : ly - cy;
+            const int cheb = adx > ady ? adx : ady;
+            const int score = cheb * 100 + adx + ady;
+            if (score < bestScore) { bestScore = score; outX = cx; outY = cy; found = true; }
+        }
+    }
+    return found;
+}
+
 // MEAMU Train 17 (Feature 3): double-click ground teleport, dash wire
 // mode 2. Player_InputTick's ground-click branch detects the physical
 // double-click and hands over the clicked tile; this function clamps
@@ -824,6 +935,13 @@ bool ActionMove_TeleportToPoint(int tileX, int tileY)
         clamped = true;
     }
     if (tx < 0 || ty < 0 || tx > 255 || ty > 255) return false;
+    // MEAMU Train 139: the destination goes through the landing law
+    // (walkable + escapable under the A*'s own rules) before it is
+    // buffered or sent -- this path used to ship the raw tile.
+    {
+        int rx = tx, ry = ty;
+        if (ActionMove_ResolveLanding(hx, hy, tx, ty, rx, ry)) { tx = rx; ty = ry; }
+    }
     // MEAMU Train 92: same mid-flight buffering for point teleports
     // (marker fire / double-click during a flight).
     if (ActionMove_TryBufferTeleport(kDashModeClickTp, (BYTE)tx, (BYTE)ty, false)) {

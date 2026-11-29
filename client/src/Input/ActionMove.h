@@ -138,6 +138,16 @@ bool ActionMove_CameraLocked();
 // discipline included). Returns true only when the frame was sent.
 bool ActionMove_TeleportToPoint(int tileX, int tileY);
 
+// MEAMU Train 139: landing-tile law (see ActionMove.cpp). ONE
+// walkability predicate for every teleport path -- the A*'s own
+// (PF_AStar in Path/Path_Legacy.cpp) -- plus an escapability test
+// (the landing tile must offer at least one legal first step under
+// the A*'s step rules) and the two resolvers built on them.
+bool ActionMove_TileWalkable(int x, int y);
+bool ActionMove_TileEscapable(int x, int y);
+bool ActionMove_ResolveLanding(int hx, int hy, int wx, int wy, int& outX, int& outY);
+bool ActionMove_FindEscapeTile(int lx, int ly, int& outX, int& outY);
+
 // MEAMU Train 25: shared double-click pairing (event-path instant fire).
 bool ActionMove_TickDoubleClick(int tileX, int tileY, int uiX, int uiY, unsigned serial);
 bool ActionMove_TryEventTeleport(int uiX, int uiY);

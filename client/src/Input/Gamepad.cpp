@@ -1068,8 +1068,14 @@ static bool TpTileLandable(int hx, int hy, int tx, int ty)
     const int cheb = adx > ady ? adx : ady;
     if (cheb < 1 || cheb > 8) return false;
     if (!TerrainWall) return false;
-    const BYTE wall = TerrainWall[((ty & 0xFF) << 8) | (tx & 0xFF)];
-    return (wall & 0x0C) == 0;   // 0x04|0x08 = blocked, as TargetLock reads it
+    // MEAMU Train 139: the marker's law is now the movement A*'s law
+    // (ActionMove_TileWalkable -- attr < 2 once 0x20 is stripped and
+    // occupancy masked) PLUS escapability: the old (wall & 0x0C)==0
+    // test let the marker rest on tiles the pathfinder calls walls
+    // and on pockets with no legal first step out -- G's near-wall
+    // teleport stuck. The marker can no longer offer such a tile,
+    // so release always lands somewhere he can walk away from.
+    return ActionMove_TileWalkable(tx, ty) && ActionMove_TileEscapable(tx, ty);
 }
 
 // MEAMU Train 85 (G's rule, 2026-11-20): "The marker should only
