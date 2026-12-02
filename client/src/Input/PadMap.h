@@ -39,6 +39,17 @@ enum PadAction {
 // map once one has landed this session, else the Default).
 PadAction PadMap_ActionFor(int control);
 
+// Train 142 (G's corrected map, 2026-12-01): the HOLD layer of
+// the Default preset -- the second action a control fires when
+// it is held past the tap/hold threshold instead of tapped.
+// Default: hold X = skill 7, hold Y = skill 8, hold B = skill 9;
+// every other control returns PA_NONE. The hold layer is a
+// Default-preset feature: the account map's contract carries
+// one action per control, so once an account map lands the
+// hold layer clears (PadMap.cpp) and every control is a plain
+// single-action mirror again.
+PadAction PadMap_HoldActionFor(int control);
+
 // The control carrying an action, or -1 (an action lives on at
 // most one control -- the site's save path enforces it, and the
 // loader here re-enforces it on whatever it parses).

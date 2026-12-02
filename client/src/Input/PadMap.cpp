@@ -37,37 +37,68 @@ const char* kActionNames[PA_COUNT] = {
     "pickup", "fishing", "scheme_toggle", "minimap"
 };
 
-// Tonight's final layout -- the Default preset, identical to the
-// site's DEFAULT_BINDINGS (lib/controller-map.js).
-// Train 138 (G's order, 2026-11-28): "hold X = skill 7, hold
-// Y = skill 8, hold B = skill 9" -- the face buttons take the
-// three high slots as hold-casts (every PA_SKILLn already rides
-// the held digit mirror in PadButtonsTick, so holding the
-// button repeat-casts at the skill's own cycle; release stops).
-// Skills 3/4/5 move to the controls 7/8/9 vacated (BACK/L3/DUP)
-// so all ten skills stay on the pad, one action per control.
-// NOTE: the site's DEFAULT_BINDINGS must be updated to match
-// (shared-contract law in PadMap.h) -- flagged to GG.
+// Train 142 (G's corrected map, locked 2026-11-28/29, built
+// 2026-12-01) -- THE DEFAULT PRESET. G's correction after Train
+// 138 got it wrong: the face buttons are DUAL tap/hold, not
+// hold-only. Tap X = skill 3, tap Y = skill 4, tap B = skill 5,
+// RB = skill 6, and the hold layer (kDefaultHoldMap below)
+// carries hold X = skill 7, hold Y = skill 8, hold B = skill 9.
+// L3 = Minimap and LT = Teleport (both move back from Train
+// 118/138's placements: LT was minimap, D-right was teleport,
+// L3/BACK/D-up carried skills 4/3/5). Skills 3..10 all stay on
+// the pad: 3/4/5 tap, 6 RB, 7/8/9 hold, 10 D-down. Controls
+// with no spec assignment (D-up, D-right, BACK) are PA_NONE.
+// NOTE (shared-contract law in PadMap.h): the site's
+// DEFAULT_BINDINGS (lib/controller-map.js, VPS web tree -- not
+// in this repo) still shows the T138 layout + LT=minimap; it
+// must be synced to this preset (LT=teleport, L3=minimap, tap
+// layer as the primary X/Y/B/RB entries) -- flagged in the
+// Train 142 report, not deployed from this build.
 const PadAction kDefaultMap[PC_COUNT] = {
-    /* LT */ PA_MINIMAP,   // Train 118 (G's order): LT is the whole-map overlay
+    /* LT */ PA_TELEPORT,      // Train 142: LT = Teleport (G's correction)
     /* LB */ PA_LOCK_TOGGLE,
-    /* L3 */ PA_SKILL4,    // Train 138: Skill 8 moved to Y; Skill 4 (Y's old) lands here
-    /* DUP */ PA_SKILL5,   // Train 138: Skill 9 moved to B; Skill 5 (B's old) lands here
+    /* L3 */ PA_MINIMAP,       // Train 142: L3 = Minimap (G's correction)
+    /* DUP */ PA_NONE,         // Train 142: unassigned in G's spec
     /* DLEFT */ PA_FISHING,
-    /* DRIGHT */ PA_TELEPORT,   // Train 118: Teleport moves here -- LT's old tenant, still one press away
+    /* DRIGHT */ PA_NONE,      // Train 142: Teleport moved to LT
     /* DDOWN */ PA_SKILL10,
-    /* BACK */ PA_SKILL3,  // Train 138: Skill 7 moved to X; Skill 3 (X's old) lands here
+    /* BACK */ PA_NONE,        // Train 142: unassigned in G's spec
     /* START */ PA_SCHEME_TOGGLE,
     /* RT */ PA_LOCK_POUR,
     /* RB */ PA_SKILL6,
-    /* Y */ PA_SKILL8,     // Train 138 (G's order): hold Y = Skill 8
-    /* X */ PA_SKILL7,     // Train 138 (G's order): hold X = Skill 7
-    /* B */ PA_SKILL9,     // Train 138 (G's order): hold B = Skill 9
+    /* Y */ PA_SKILL4,         // Train 142: tap Y = Skill 4
+    /* X */ PA_SKILL3,         // Train 142: tap X = Skill 3
+    /* B */ PA_SKILL5,         // Train 142: tap B = Skill 5
     /* A */ PA_DASH,
     /* R3 */ PA_PICKUP
 };
 
+// Train 142: the Default preset's HOLD layer -- the action a
+// control fires when held past the tap/hold threshold (the
+// state machine lives in PadButtonsTick, Gamepad.cpp). One
+// action per control, PA_NONE everywhere except the face
+// buttons. Cleared when an account map lands (see FetchThread).
+const PadAction kDefaultHoldMap[PC_COUNT] = {
+    /* LT */ PA_NONE,
+    /* LB */ PA_NONE,
+    /* L3 */ PA_NONE,
+    /* DUP */ PA_NONE,
+    /* DLEFT */ PA_NONE,
+    /* DRIGHT */ PA_NONE,
+    /* DDOWN */ PA_NONE,
+    /* BACK */ PA_NONE,
+    /* START */ PA_NONE,
+    /* RT */ PA_NONE,
+    /* RB */ PA_NONE,
+    /* Y */ PA_SKILL8,         // Train 142: hold Y = Skill 8
+    /* X */ PA_SKILL7,         // Train 142: hold X = Skill 7
+    /* B */ PA_SKILL9,         // Train 142: hold B = Skill 9
+    /* A */ PA_NONE,
+    /* R3 */ PA_NONE
+};
+
 PadAction gActiveMap[PC_COUNT];
+PadAction gActiveHoldMap[PC_COUNT];
 std::once_flag gInitOnce;
 std::atomic<bool> gAccountMapActive{false};
 std::mutex gFetchMutex;
@@ -75,6 +106,7 @@ std::string gFetchedAccount;
 
 void InitOnce() {
     std::memcpy(gActiveMap, kDefaultMap, sizeof(gActiveMap));
+    std::memcpy(gActiveHoldMap, kDefaultHoldMap, sizeof(gActiveHoldMap));
 }
 
 int FindName(const char* const* names, int count, const std::string& s) {
@@ -189,6 +221,11 @@ void FetchThread(std::string account, std::string password) {
         if (ParseBindings(ss.str(), parsed)) {
             std::lock_guard<std::mutex> lock(gFetchMutex);
             std::memcpy(gActiveMap, parsed, sizeof(gActiveMap));
+            // Train 142: the account contract is one action per
+            // control -- the Default's hold layer does not carry
+            // over it, or a remapped X would fire the Default's
+            // hold skill over the player's own binding.
+            for (int i = 0; i < PC_COUNT; i++) gActiveHoldMap[i] = PA_NONE;
             gAccountMapActive = true;
         }
     }
@@ -201,6 +238,12 @@ PadAction PadMap_ActionFor(int control) {
     std::call_once(gInitOnce, InitOnce);
     if (control < 0 || control >= PC_COUNT) return PA_NONE;
     return gActiveMap[control];
+}
+
+PadAction PadMap_HoldActionFor(int control) {
+    std::call_once(gInitOnce, InitOnce);
+    if (control < 0 || control >= PC_COUNT) return PA_NONE;
+    return gActiveHoldMap[control];
 }
 
 int PadMap_ControlFor(int action) {

@@ -1375,16 +1375,65 @@ void PadButtonsTick(unsigned now, float dt, bool actionPad)
         }
         ActMirror(0x32, s_PourOn, s_PourMirror);   // Skill 2 cast mirror rides the pour state
     }
-    // Skills 1..10 as plain press mirrors (the Train 57/81 sheet
+    // Skills 1..10 as press mirrors (the Train 57/81 sheet
     // carried 3..10 on fixed buttons; the map now places any of
     // the ten on any button). Skill 2 bound as a plain button
     // casts like any other; the pour above is its own action.
+    //
+    // Train 142 (G's corrected map, 2026-12-01): DUAL TAP/HOLD.
+    // A control carrying BOTH a primary skill (tap) and a hold
+    // skill (PadMap's hold layer -- Default: X/Y/B) runs a
+    // tap-vs-hold state machine instead of the plain mirror:
+    //   press            -> nothing fires yet; the clock starts
+    //   release < 300 ms -> TAP: the primary skill pulses for
+    //                       exactly this one tick (mirror down
+    //                       now, up next tick -- a clean tap)
+    //   held >= 300 ms   -> HOLD: the hold skill's mirror goes
+    //                       down and stays down (repeat-casts at
+    //                       the skill's own cycle, like Train
+    //                       138's held mirror) until release
+    // A hold NEVER fires the tap skill, and a tap never fires
+    // the hold skill -- the two paths are mutually exclusive by
+    // construction. 300 ms: no threshold existed in the code
+    // (Train 111's scheme toggle uses its own 500 ms, a verb
+    // flip, not a cast); 300 sits inside G's briefed 250-300 ms
+    // window, long enough that a combat tap never trips it.
+    // Controls with no hold skill keep the plain mirror, and
+    // the machine resolves through the ACTIVE map every tick,
+    // so it follows the Default preset only (an account map
+    // clears the hold layer -- PadMap.cpp).
     static bool s_SkillPrev[10] = {};
     {
         static const int kVk[10] = { 0x31, 0x32, 0x33, 0x34, 0x35, 0x36, 0x37, 0x38, 0x39, 0x30 };
+        constexpr unsigned kTapHoldMs = 300;   // Train 142 threshold
+        struct DualState { bool prevDown = false; unsigned pressT = 0; bool holdFired = false; };
+        static DualState s_Dual[PC_COUNT];
+        bool dualTapHeld[10] = {};    // tap pulse for this tick only
+        bool dualHoldHeld[10] = {};   // hold mirror state this tick
+        bool dualDriven[10] = {};     // skill owned by a dual control
+        const unsigned nowMs = (unsigned)SDL_GetTicks();
+        for (int c = 0; c < PC_COUNT; c++) {
+            const PadAction holdAct = PadMap_HoldActionFor(c);
+            if (holdAct < PA_SKILL1 || holdAct > PA_SKILL10) continue;
+            const PadAction tapAct = PadMap_ActionFor(c);
+            if (tapAct < PA_SKILL1 || tapAct > PA_SKILL10 || tapAct == holdAct) continue;
+            DualState& d = s_Dual[c];
+            const bool down = ctl[c];
+            if (down && !d.prevDown) { d.pressT = nowMs; d.holdFired = false; }
+            if (down && !d.holdFired && (nowMs - d.pressT) >= kTapHoldMs) d.holdFired = true;
+            if (!down && d.prevDown && !d.holdFired) dualTapHeld[tapAct - PA_SKILL1] = true;   // released in time: TAP
+            if (down && d.holdFired) dualHoldHeld[holdAct - PA_SKILL1] = true;                 // past threshold: HOLD
+            if (!down) d.holdFired = false;
+            d.prevDown = down;
+            dualDriven[tapAct - PA_SKILL1] = true;
+            dualDriven[holdAct - PA_SKILL1] = true;
+        }
         bool any = s_PourMirror;   // Train 119: the pour state counts as cast-held
         for (int i = 0; i < 10; i++) {
-            ActMirrorBuffered(kVk[i], held((PadAction)(PA_SKILL1 + i)), s_SkillPrev[i]);
+            const bool down = dualDriven[i]
+                ? (dualTapHeld[i] || dualHoldHeld[i])
+                : held((PadAction)(PA_SKILL1 + i));
+            ActMirrorBuffered(kVk[i], down, s_SkillPrev[i]);
             any = any || s_SkillPrev[i];
         }
         gActionPadCastHeld = any;
