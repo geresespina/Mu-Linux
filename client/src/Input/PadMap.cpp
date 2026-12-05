@@ -48,6 +48,14 @@ const char* kActionNames[PA_COUNT] = {
 // L3/BACK/D-up carried skills 4/3/5). Skills 3..10 all stay on
 // the pad: 3/4/5 tap, 6 RB, 7/8/9 hold, 10 D-down. Controls
 // with no spec assignment (D-up, D-right, BACK) are PA_NONE.
+// Train 143 (G's order, 2026-12-04): DASH IS REMOVED -- Teleport is
+// the ONLY movement special. A, formerly PA_DASH, is PA_TELEPORT:
+// Teleport is reachable on BOTH LT and A (same action, same
+// hold-to-aim / release-to-land flow; Gamepad's held() checks every
+// control carrying the action since this train -- see Gamepad.cpp).
+// PA_DASH itself stays in the enum + name table (wire-stable ids,
+// shared site contract): it has no handler anywhere, so a stale
+// account map binding it fires nothing.
 // NOTE (shared-contract law in PadMap.h): the site's
 // DEFAULT_BINDINGS (lib/controller-map.js, VPS web tree -- not
 // in this repo) still shows the T138 layout + LT=minimap; it
@@ -69,7 +77,7 @@ const PadAction kDefaultMap[PC_COUNT] = {
     /* Y */ PA_SKILL4,         // Train 142: tap Y = Skill 4
     /* X */ PA_SKILL3,         // Train 142: tap X = Skill 3
     /* B */ PA_SKILL5,         // Train 142: tap B = Skill 5
-    /* A */ PA_DASH,
+    /* A */ PA_TELEPORT,       // Train 143: A = Teleport too (Dash removed)
     /* R3 */ PA_PICKUP
 };
 

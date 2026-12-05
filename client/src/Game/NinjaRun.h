@@ -6,9 +6,9 @@
 // constants on both sides -- client step rates x1.4 in
 // CharacterMoveSpeed (16.8 / 21 / 22.4), server player MoveSpeed
 // 285 (400 / 1.4, Bounce 21) -- and the C3/0E report is unscaled
-// stock. This header survives as the record + the inert dash-
-// burst flag plumbing (the burst drives nothing; the dash gets
-// its own server-paced route later, per the design).
+// stock. This header survives as the record. (Train 143: the
+// inert dash-burst flag plumbing that used to sit here is deleted
+// with the dash — see the note at the bottom of the namespace.)
 // ── MEAMU NINJA RUN (2026-11-15, G's order: "Ninja Run for everyone") ────────
 // Always-on run replacement for every player character: the ground step rate
 // (CharacterMoveSpeed), the walk/run animation cadence (CharacterAnimation)
@@ -61,19 +61,12 @@ namespace NinjaRun
         return ScaleReportedSpeed(serverSpeed, kSpeedFactor);
     }
 
-    // MEAMU Train 37 (2026-11-19): PURE DASH — G's ruling: double-tap
-    // WASD is a fast movement burst, the teleport stripped out. During
-    // the burst window the HERO's step rate (Terrain), locomotion
-    // cadence (BMD_Anim) and C3/0E report (Game_MainLoop) all scale by
-    // kDashFactor instead of kSpeedFactor, so the system stays in
-    // sync against itself exactly like the base run. GS contract:
-    // Bounce 15 raises NinjaRun.txt SpeedFactorPercent 200 -> 340, so
-    // the burst report (300%) keeps the same under-cap margin as
-    // 1.75 under 200. The window end is written by ActionMove's
-    // DashScan (SDL ticks); the live flag is refreshed per frame by
-    // ActionJump::Update and per step by the drive tick.
-    inline constexpr float kDashFactor = 4.0f;   // Train 47 (2026-11-19): G CANCELLED the revert — x4.0 STAYS (Train 46 superseded)   // Train 44 (2026-11-19): G's x4.0 dash tune (Bounce 18 ceiling x4.60)
-    inline unsigned gDashBurstEndMs = 0;   // SDL tick the burst ends (0 = none)
-    inline bool     gDashBurst = false;    // derived live flag
-    inline float ActiveFactor() { return gDashBurst ? kDashFactor : kSpeedFactor; }
+    // Train 143 (2026-12-04): the Train 37 PURE DASH burst that used
+    // to live here (kDashFactor / gDashBurstEndMs / gDashBurst /
+    // ActiveFactor) is REMOVED with the dash itself — G's order:
+    // Teleport is the only movement special. The burst had already
+    // been inert since Train 53 retired the factor machinery
+    // (ActiveFactor had no call sites); this train deletes the
+    // plumbing and its two refresh sites (ActionJump::Update,
+    // ActionMove_Tick). Nothing above this note changes.
 }

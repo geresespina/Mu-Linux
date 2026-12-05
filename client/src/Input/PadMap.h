@@ -53,6 +53,11 @@ PadAction PadMap_HoldActionFor(int control);
 // The control carrying an action, or -1 (an action lives on at
 // most one control -- the site's save path enforces it, and the
 // loader here re-enforces it on whatever it parses).
+// Train 143 exception, DEFAULT preset only: PA_TELEPORT lives on
+// TWO controls (LT + A) by G's order -- ControlFor returns the
+// first (LT); Gamepad's held() checks every carrier, so both
+// buttons drive the one teleport verb. Account maps still parse
+// under the one-control rule (unchanged contract).
 int PadMap_ControlFor(int action);
 
 // True once an account map has been applied this session.

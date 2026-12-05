@@ -23,10 +23,11 @@
 //       (Player_InputTick suppresses the physical button in ACTION).
 //       Click-to-move is therefore off; the mouse still drives every UI
 //       panel exactly as in CLASSIC.
-//     * Double-tapping a direction (WASD or arrows, second press within
-//       300 ms of the first tap's release) DASHES that way: a request to
-//       the server (Bounce 13 wire), never a local teleport. The second
-//       tap's own walk step is suppressed — the dash replaces it.
+//     * (Train 143, G's order 2026-12-04: the double-tap DASH that
+//       used to live here is REMOVED. Teleport is the only movement
+//       special — pad LT + A, Space, double-click. Double-tapping a
+//       direction now does nothing special: the held direction just
+//       keeps driving.)
 //
 // Movement rides the same rails as NavMove/KbPlay: a virtual cursor parked
 // ahead of the hero + a held virtual left button, synthesized through
@@ -49,11 +50,13 @@
 // changes); callers keep their normal walk-in in the same frame, so a
 // refused or unanswered blink degrades to the exact stock walk-in.
 //
-// WIRE (LIVE, Train 15 integration): the Bounce 13 dash packet is final
-// (builds/bounce13-dash-2026-11-19/DASH-WIRE.md) — one C1 frame, 7 bytes:
-// [C1][07][F3][FD][mode][b5][b6]; mode 0 = direction dash (b5 = engine
-// Dir 0..7, b6 = 0), mode 1 = dash-to-target (b5/b6 = target server
-// index HB/LB). Sends live in SendDashRequest() in ActionMove.cpp.
+// WIRE (LIVE, Train 15 integration): the Bounce 13 relocation packet
+// is final (builds/bounce13-dash-2026-11-19/DASH-WIRE.md) — one C1
+// frame, 7 bytes: [C1][07][F3][FD][mode][b5][b6]; mode 1 =
+// blink-to-target (b5/b6 = target server index HB/LB), mode 2 =
+// point teleport. Mode 0 (direction dash) has NO client sender
+// since Train 143. Sends live in SendDashRequest() / EmitDashFrame()
+// in ActionMove.cpp.
 //
 // TRAIN 17 (movement fix + Feature 3):
 // * While the Action Camera is POINTER-LOCKED, the park-and-hold drive
@@ -78,7 +81,7 @@ void Combat_NoteTeleportSent();
 void Combat_NoteTeleportLanded();
 bool Combat_TeleportInFlight();
 
-// MEAMU Train 92: a dash / point-teleport pressed DURING a teleport
+// MEAMU Train 92: a blink / point-teleport pressed DURING a teleport
 // flight is buffered (one slot, latest wins) and fired by the 1C
 // landing handler -- chains no longer eat presses.
 void ActionMove_FlushPendingTeleport();
@@ -89,7 +92,7 @@ unsigned Combat_LastTeleportLandMs(); // Train 87: forget the direct-drive route
 // gate). CLASSIC always reads false.
 bool ActionMove_IsAction();
 
-// MEAMU Train 16 (Fix 4): true while a dash/blink request is in flight
+// MEAMU Train 16 (Fix 4): true while a blink/teleport request is in flight
 // and movement output must stay killed — from the send frame until the
 // teleport lands (hero tile changes), a fresh direction press takes
 // control back, or the 600 ms silent-refusal timeout lapses. Read by
@@ -113,16 +116,10 @@ unsigned ActionMove_SchemeFlipSerial();
 // the one frame per engagement that actually sends the request.
 bool ActionMove_TryBlinkEngage(int targetIdx, int attackRangeTiles);
 
-// Train 48: unconditional blink-to-target for the Space / pad-B verb
+// Train 48: unconditional blink-to-target for the Space verb
 // when a target lock is active (no engagement guard — the press IS
-// the order). Validates the target, sends the mode-1 dash frame.
+// the order). Validates the target, sends the mode-1 frame.
 bool ActionMove_BlinkToTarget(int targetIdx);
-
-// Train 48: pad dash verb (button A). Sets the pure-dash burst; the
-// direction is the currently held drive direction, or the stored
-// pad-dash direction (sx, sy in screen space) when no key is held.
-void ActionMove_PadDashDir(int sx, int sy);
-void ActionMove_PadDash();
 
 // MEAMU Train 17: true while the Action Camera holds the pointer lock.
 // NavMove reads it to yield its arrow drive in ACTION+locked, where
@@ -130,7 +127,7 @@ void ActionMove_PadDash();
 // button would otherwise keep routing toward the pinned centre tile).
 bool ActionMove_CameraLocked();
 
-// MEAMU Train 17 (Feature 3): double-click ground teleport (dash wire
+// MEAMU Train 17 (Feature 3): double-click ground teleport (wire
 // mode 2, see header note). Player_InputTick's ground-click branch
 // calls this with the clicked tile when it detects a physical
 // double-click on terrain; the target is clamped to range here and

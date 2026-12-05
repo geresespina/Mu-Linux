@@ -8,10 +8,10 @@
 //   * The Train 28 XY smoothing spring (fluid WASD) — the render seam
 //     this file was already hosting. Unchanged.
 //   * The Space edge in Action mode -> facing blink trigger.
-//   * The Train 29 air API (Airborne / OnAirDash / CancelAir) as
-//     documented no-ops: with no hop there is no air state, so
-//     air-dash lost its entry (dash chains live on the ground; the
-//     Space blink is the chain's new extension — see Train 35 report).
+//   * The Train 29 air API (Airborne / CancelAir) as documented
+//     no-ops: with no hop there is no air state. (Train 143 removed
+//     OnAirDash with the dash itself — its last callers were the
+//     dash sends.)
 //
 // Classic is untouched: its Space attack latch never engages here.
 
@@ -27,9 +27,8 @@ public:
     // Train 35: no air state exists anymore — always grounded.
     bool Airborne() const { return false; }
 
-    // Train 29 API, kept as no-ops so the dash/teleport call sites in
-    // ActionMove stand unchanged. There is no air to dash in or cancel.
-    void OnAirDash();
+    // Train 29 API, kept as a no-op so the teleport call sites in
+    // ActionMove stand unchanged. There is no air to cancel.
     void CancelAir();
 
 private:

@@ -15,9 +15,9 @@
 //   * The player's own mouse is AIM: if the real cursor has moved away
 //     from this module's parked point, parking yields for a grace beat
 //     so hover targeting (SelectedCharacter) stays the player's.
-//   * Double-tap a direction (<= 300 ms release->press, first tap
-//     <= 350 ms) = DASH request to the server; the tap's walk step is
-//     suppressed for the rest of that press. Server-executed only.
+//   * (Train 143: the double-tap DASH is removed — Teleport is the
+//     only movement special. Direction presses are tracked only so
+//     a fresh press can take control back from the teleport brake.)
 //   * TryBlinkEngage(): the shared blink-engage hook (both schemes).
 
 #include "stdafx.h"
@@ -31,8 +31,7 @@
 #include "functions.h"            // Camera_ProjectWorldToScreen, CreateAngle
 #include "Net/Net.h"              // gNetwork
 #include "Render/ActionCamera.h"  // Train 15: strafe facing law (gActionCamera)
-#include "Input/ActionJump.h"     // Train 29: air-dash glide / teleport air-cancel (gActionJump)
-#include "Game/NinjaRun.h"        // Train 37: pure-dash burst window (gDashBurstEndMs)
+#include "Input/ActionJump.h"     // Train 29: teleport air-cancel (gActionJump)
 #include "Input/KbPlay.h"         // Train 31: latch release on scheme flip (KbPlay_ClearAttackLatch)
 #include "Input/TargetLock.h"     // Train 91: TargetLock_FollowHeld (the RT pour gate)
 #include <SDL3/SDL.h>             // SDL_GetTicks
@@ -53,7 +52,7 @@ unsigned RealInputSerial();                      // SDLInput.cpp
 // MEAMU Train 92: global forward declaration (definition beside
 // ActionMove_OnTeleportLanded, global scope).
 bool ActionMove_TryBufferTeleport(unsigned char mode, unsigned char b5,
-                                  unsigned char b6, bool airDash);
+                                  unsigned char b6);
 
 namespace {
 
@@ -75,25 +74,24 @@ constexpr int   kSchemeVk     = 0xC0;   // VK_OEM_3 — the GRAVE/backtick
                                         // free/unbound: one key, one job.)
 constexpr float kNavRadius    = 0.22f;  // of min(winW, winH), as NavMove
 constexpr int   kStepTiles    = 2;      // lookahead the cursor parks at
-constexpr unsigned kDashWindowMs = 300; // release -> second press
-constexpr unsigned kDashBurstMs  = 380; // Train 37: pure-dash burst window
-constexpr unsigned kTapMaxMs     = 350; // longest first press still a tap
 constexpr unsigned kAimGraceMs   = 500; // park yield after the player
                                         // moves the real mouse
 
-// ── Bounce 13 dash wire — LIVE (Train 15 integration) ────────────────────────
+// ── Bounce 13 relocation wire — LIVE (Train 15 integration) ─────────────────
 // Authoritative spec: builds/bounce13-dash-2026-11-19/DASH-WIRE.md.
 // One C1 frame, 7 bytes: [C1][07][F3][FD][mode][b5][b6] — head 0xF3,
 // subcode 0xFD (census-proven free both directions; the F3 wildcard in
 // HackPacketCheck.txt passes it with no data change).
-//   mode 0 (direction):     b5 = engine Dir 0..7, b6 = 0
-//   mode 1 (dash-to-target): b5/b6 = target server index HB/LB
+//   mode 1 (blink-to-target): b5/b6 = target server index HB/LB
+//   mode 2 (point teleport):  b5/b6 = landing tile X/Y (see below)
+//   mode 0 (direction dash):  RETIRED client-side by Train 143 — no
+//                             sender remains; the GS branch is simply
+//                             never reached from this client.
 // The GS answers with the stock teleport notification (C3 1C) on success
-// and silence on refusal; the client falls back to walking (blink) or
-// simply does not move (direction dash). NO cooldown, no mana, all classes.
+// and silence on refusal; the client falls back to walking (blink).
+// NO cooldown, no mana, all classes.
 constexpr unsigned char kDashHead = 0xF3;
 constexpr unsigned char kDashSub  = 0xFD;
-constexpr unsigned char kDashModeDirection = 0;
 constexpr unsigned char kDashModeTarget    = 1;
 constexpr unsigned char kDashModeClickTp   = 2;   // Train 17 (Feature 3):
                                         // double-click ground teleport --
@@ -117,14 +115,13 @@ float gParkX = 0.0f, gParkY = 0.0f;     // last parked cursor (window px)
 bool  gParkValid = false;
 unsigned gAimYieldT = 0;                // last time the player took the mouse
 
-// Double-tap tracking, per direction slot (0=fwd 1=back 2=left 3=right;
-// each slot is fed by its WASD key AND its arrow key).
+// Direction-press tracking, per slot (0=fwd 1=back 2=left 3=right;
+// each slot is fed by its WASD key AND its arrow key). Train 143:
+// the double-tap dash that read the tap history is GONE — the only
+// surviving job is the press EDGE, which takes control back from
+// the teleport brake (TrackDrivePresses below).
 struct TapSlot {
     bool     held       = false;
-    unsigned pressT     = 0;   // when the current press began
-    unsigned releaseT   = 0;   // when the last tap ended
-    unsigned pressDur   = 0;   // how long that tap was held
-    bool     consumed   = false;  // this press became a dash: no walk
 };
 TapSlot gTaps[4];
 constexpr int kSlotVk[4][2] = { { 0x57, 38 },   // W / Up
@@ -214,50 +211,32 @@ bool DriveGates()
            InputEnable == 0 && DAT_083a7c24 == 0 && !HeroDead();
 }
 
-// ── Dash brake (MEAMU Train 16, Fix 4 — GunZ rule: dash is an INSTANT
-// verb; G's playtest: "runs a few steps first, THEN teleports") ────────
-// Armed by SendDashRequest (the one choke point BOTH dash kinds pass
-// through) BEFORE the packet goes out, right after ReleaseDrive() has
-// killed this module's virtual hold: stop-then-send, never
-// send-then-stop. While armed, every synthetic movement source stays
-// off: this module's drive (ActionMove_Tick checks it), NavMove's
-// arrow/follow drives and Player_InputTick's walk-in move packet (both
-// read ActionMove_DashBraking()). The brake clears when:
+// ── Teleport brake (MEAMU Train 16, Fix 4 — the verb is INSTANT;
+// G's playtest: "runs a few steps first, THEN teleports") ─────────────
+// (Named DashBrake/DashBraking since Train 16; the name is API-stable
+// across Player_InputTick + NavMove. Since Train 143 removed the
+// dash, every send that arms it is a teleport-class send.)
+// Armed by EmitDashFrame (the one choke point every F3 FD frame
+// passes through) BEFORE the packet goes out, right after
+// ReleaseDrive() has killed this module's virtual hold:
+// stop-then-send, never send-then-stop. While armed, every synthetic
+// movement source stays off: this module's drive (ActionMove_Tick
+// checks it), NavMove's arrow/follow drives and Player_InputTick's
+// walk-in move packet (both read ActionMove_DashBraking()). The
+// brake clears when:
 //   * the hero's tile changes (the teleport landed — with every drive
 //     off, nothing of ours can move him first), or
 //   * a FRESH direction press edge arrives (the player's new input
-//     takes control back; DashScan clears it), or
-//   * kDashBrakeMs lapses — the GS refuses SILENTLY (no negative ack on
-//     the wire), so without a timeout a refused dash would wedge
-//     movement until re-press; on lapse the callers' walk-in fallback
-//     resumes exactly as Train 13 designed it.
+//     takes control back; TrackDrivePresses clears it), or
+//   * kDashBrakeMs lapses — the GS refuses SILENTLY (no negative ack
+//     on the wire), so without a timeout a refused teleport would
+//     wedge movement until re-press; on lapse the callers' walk-in
+//     fallback resumes exactly as Train 13 designed it.
 constexpr unsigned kDashBrakeMs = 600;
 bool     gBrakeActive  = false;
 unsigned gBrakeArmedMs = 0;
 int      gBrakeTileX   = 0;
 int      gBrakeTileY   = 0;
-
-// ── Dash glide (MEAMU Train 95, G's report: "dash looks like
-// a teleport") ───────────────────────────────────────────────────────
-// The server answers a dash with the Teleport machinery, so the
-// landing handler snaps the hero to the end tile -- on screen a
-// dash and a teleport were the same vanish/reappear. The client is
-// the only side that knows which verb it sent, so it remembers
-// the wire mode + the hero's render position at send time; when
-// a DASH (mode 0) landing arrives promptly, the logical tile
-// still adopts the server's tile instantly (sync law untouched)
-// but the RENDERED body glides from the send position to the
-// landing tile at ~33 tiles/s, facing the travel direction --
-// visibly travelling every in-between tile, GunZ-style. Teleport
-// (modes 1/2) keeps the pure vanish/reappear.
-unsigned char gWireMode    = 0xFF;   // mode of the last F3 FD frame sent
-unsigned      gWireSentMs  = 0;
-float         gWireFromPos[3] = { 0.0f, 0.0f, 0.0f };
-bool          gGlideActive = false;
-float         gGlideFrom[3] = { 0.0f, 0.0f, 0.0f };
-float         gGlideTo[3]   = { 0.0f, 0.0f, 0.0f };
-unsigned      gGlideStartMs = 0;
-unsigned      gGlideDurMs   = 0;
 
 void ArmDashBrake(unsigned now)
 {
@@ -396,32 +375,23 @@ void DirectDriveIssue(int ox, int oy, unsigned now)
     Combat_SendMovePathPacket(hero, AsObject((uintptr_t)hero));
 }
 
-// ── Dash / blink wire (LIVE — DASH-WIRE.md) ──────────────────────────────────
+// ── Relocation wire (LIVE — DASH-WIRE.md) ────────────────────────────────────
 // Emits exactly: C1 07 F3 FD <mode> <b5> <b6>. For mode 1, keyOrDir is the
 // target's server object index (CHARACTER.Key, the viewport/attack-packet
-// index) split MAKE_NUMBERW-style: b5 = HB, b6 = LB. For mode 0, keyOrDir
-// is the engine Dir byte (see OctantOf) and b6 = 0.
-// The ONE choke point every dash frame passes through (modes 0/1 via
-// SendDashRequest below, mode 2 via ActionMove_TeleportToPoint).
+// index) split MAKE_NUMBERW-style: b5 = HB, b6 = LB.
+// The ONE choke point every relocation frame passes through (mode 1 via
+// SendDashRequest below, mode 2 via ActionMove_TeleportToPoint). Mode 0
+// (direction dash) has no sender since Train 143.
 bool EmitDashFrame(unsigned char mode, BYTE b5, BYTE b6, const char* label)
 {
     // MEAMU Train 16 (Fix 4): STOP-THEN-SEND. Kill this module's movement
-    // output and arm the dash brake BEFORE the request leaves, so no
+    // output and arm the teleport brake BEFORE the request leaves, so no
     // step can be issued from the fire frame until the teleport lands.
     // (The shipped order sent first and let the tick sort it out after;
     // a second held direction kept the drive alive for the whole round
     // trip — the run-up G felt.)
     ReleaseDrive();
     ArmDashBrake((unsigned)SDL_GetTicks());
-    // Train 95: remember the verb + where the body was when it
-    // was sent, so the landing can glide a dash (and only a dash).
-    gWireMode   = mode;
-    gWireSentMs = (unsigned)SDL_GetTicks();
-    if (Hero) {
-        gWireFromPos[0] = HeroC()->Object.Position[0];
-        gWireFromPos[1] = HeroC()->Object.Position[1];
-        gWireFromPos[2] = HeroC()->Object.Position[2];
-    }
     const BYTE pkt[7] = { 0xC1, 0x07, kDashHead, kDashSub, mode, b5, b6 };
     gNetwork.SendC1(pkt, sizeof(pkt));
     Combat_NoteTeleportSent();   // Train 89: the wire teleport opens the round-trip gate
@@ -430,32 +400,20 @@ bool EmitDashFrame(unsigned char mode, BYTE b5, BYTE b6, const char* label)
     return true;
 }
 
+// Train 143: this send is BLINK-ONLY now (mode 1, to-target) -- the
+// mode-0 direction-dash callers (pad A, double-tap) are removed, so
+// the dash frame split, the mid-flight dash buffer and the air-dash
+// branch went with them. The name stays: the GS module + wire spec
+// still call the shared F3 FD frame the dash wire (DASH-WIRE.md).
 bool SendDashRequest(unsigned char mode, int keyOrDir)
 {
     BYTE b5, b6;
-    if (mode == kDashModeTarget) {
-        b5 = (BYTE)((keyOrDir >> 8) & 0xFF);   // target index HB
-        b6 = (BYTE)(keyOrDir & 0xFF);          // target index LB
-    } else {
-        b5 = (BYTE)(keyOrDir & 0xFF);          // engine Dir 0..7
-        b6 = 0;
-    }
-    // MEAMU Train 92: a dash pressed mid-flight is buffered and
-    // fired at the landing -- the server drops FD frames sent while
-    // a teleport is in progress, which ate chained dashes.
-    if (mode == 0 && ActionMove_TryBufferTeleport(mode, b5, b6, true)) {
-        ActLog("ACTION: dash buffered (teleport in flight)");
-        return true;
-    }
-    const bool sent = EmitDashFrame(mode, b5, b6,
-        mode == kDashModeTarget ? "blink-to-target" : "dash");
-    // MEAMU Train 29: a direction dash in the air becomes an air-dash
-    // (the jump converts to a glide; chains refresh it). A blink is a
-    // teleport-class arrival — the air state ends.
-    if (sent) {
-        if (mode == kDashModeTarget) gActionJump.CancelAir();
-        else gActionJump.OnAirDash();
-    }
+    b5 = (BYTE)((keyOrDir >> 8) & 0xFF);   // target index HB
+    b6 = (BYTE)(keyOrDir & 0xFF);          // target index LB
+    const bool sent = EmitDashFrame(mode, b5, b6, "blink-to-target");
+    // MEAMU Train 29: a blink is a teleport-class arrival — the air
+    // state ends.
+    if (sent) gActionJump.CancelAir();
     return sent;
 }
 
@@ -484,101 +442,22 @@ int OctantOf(int dx, int dy)
     return 7;   // dx<0, dy==0
 }
 
-// MEAMU Train 90: screen-vector -> world Dir byte, using the drive's
-// own projection method (project the 8 world steps to screen, pick
-// by dot) -- the dash goes exactly where the drive would walk.
-static int DashDirFromScreenVec(int sx, int sy)
+// Feed the four direction slots' press edges. Train 143 removed
+// the double-tap dash this scan used to fire (Trains 15/37/90):
+// the ONLY surviving job is the Train 16 brake discipline -- a
+// FRESH press edge takes control back from a teleport brake armed
+// earlier (strict >: an edge in the same scan that armed the
+// brake -- a simultaneous second key -- must not clear the brake
+// the firing edge just armed).
+void TrackDrivePresses(unsigned now)
 {
-    if (!Hero || (sx == 0 && sy == 0)) return -1;
-    CHARACTER* hero = HeroC();
-    const float hx = hero->Object.Position[0];
-    const float hy = hero->Object.Position[1];
-    int hsx = 0, hsy = 0;
-    Camera_ProjectWorldToScreen((float*)hero->Object.Position, &hsx, &hsy);
-    const float wl = sqrtf((float)(sx * sx + sy * sy));
-    const float wx = sx / wl, wy = sy / wl;
-    int bestOct = -1; float bestDot = -2.0f;
-    for (int oy = -1; oy <= 1; ++oy)
-        for (int ox = -1; ox <= 1; ++ox) {
-            if (ox == 0 && oy == 0) continue;
-            float wp[3] = { hx + (float)ox * 100.0f, hy + (float)oy * 100.0f,
-                            hero->Object.Position[2] };
-            int px = 0, py = 0;
-            Camera_ProjectWorldToScreen(wp, &px, &py);
-            const float dx = (float)(px - hsx), dy = (float)(py - hsy);
-            const float len = sqrtf(dx * dx + dy * dy);
-            if (len < 1.0f) continue;
-            const float dot = (dx / len) * wx + (dy / len) * wy;
-            if (dot > bestDot) { bestDot = dot; bestOct = OctantOf(ox, oy); }
-        }
-    return (bestOct >= 0 && bestDot > 0.3f) ? bestOct : -1;
-}
-
-// Classic fallback: dash along the hero's facing (the yaw convention
-// the LT sweep used: forward = (sin, cos) of 180 - Angle[2]).
-static int DashDirFromFacing()
-{
-    if (!Hero) return -1;
-    CHARACTER* hero = HeroC();
-    const float rad = (180.0f - hero->Object.Angle[2]) * 0.017453292f;
-    const float fx = sinf(rad), fy = cosf(rad);
-    int bestOct = -1; float bestDot = -2.0f;
-    for (int oy = -1; oy <= 1; ++oy)
-        for (int ox = -1; ox <= 1; ++ox) {
-            if (ox == 0 && oy == 0) continue;
-            const float len = sqrtf((float)(ox * ox + oy * oy));
-            const float dot = ((float)ox / len) * fx + ((float)oy / len) * fy;
-            if (dot > bestDot) { bestDot = dot; bestOct = OctantOf(ox, oy); }
-        }
-    return bestOct;
-}
-
-// Feed the four direction slots; returns true when a double-tap fired
-// this tick. History: Train 15 fired the dash WIRE (a server
-// teleport); Train 36 (G's ruling) removed the teleport — Space owns
-// teleporting; Train 37 (G's call) makes the gesture a PURE DASH: the
-// fire now opens the NinjaRun burst window (a timed speed factor —
-// no wire, no blink; direction = the live drive, camera-relative by
-// construction). The press is NOT consumed: the held direction must
-// keep driving, faster. Slot press edges are the tap events; a held
-// slot is not a tap.
-bool DashScan(unsigned now, int wantX, int wantY)
-{
-    (void)wantX; (void)wantY;   // the burst amplifies the live drive;
-                                // it does not pick its own vector
-    bool fired = false;
     for (int s = 0; s < 4; ++s) {
         TapSlot& t = gTaps[s];
         const bool held = KeyHeld(kSlotVk[s][0]) || KeyHeld(kSlotVk[s][1]);
-        if (held && !t.held) {                       // press edge
-            // Train 16 (Fix 4): a FRESH press takes control back from a
-            // dash brake armed earlier (strict >: an edge in the same
-            // scan that armed the brake — a simultaneous second key —
-            // must not clear the brake the firing edge just armed).
-            if (gBrakeActive && now > gBrakeArmedMs) gBrakeActive = false;
-            t.pressT = now;
-            if (t.releaseT != 0 && now - t.releaseT <= kDashWindowMs &&
-                t.pressDur <= kTapMaxMs) {
-                // Double-tap: WIRE DASH (Train 90). Train 37's pure
-                // burst died with Train 53's lockstep (the factor
-                // machinery was retired; the flag drove nothing).
-                // The dash is the F3 FD mode-0 relocation again, in
-                // the tapped direction (slot screen vectors W/S/A/D).
-                static const int kSlotVec[4][2] = { {0,-1}, {0,1}, {-1,0}, {1,0} };
-                const int ddir = DashDirFromScreenVec(kSlotVec[s][0], kSlotVec[s][1]);
-                if (ddir >= 0) SendDashRequest(0, ddir);
-                ActLog("ACTION: double-tap dash (slot %d, dir %d)", s, ddir);
-                t.releaseT = 0;                      // no triple-tap chain
-                fired = true;
-            }
-        } else if (!held && t.held) {                // release edge
-            t.releaseT = now;
-            t.pressDur = now - t.pressT;
-            t.consumed = false;
-        }
+        if (held && !t.held && gBrakeActive && now > gBrakeArmedMs)
+            gBrakeActive = false;
         t.held = held;
     }
-    return fired;
 }
 
 void FlipScheme()
@@ -611,16 +490,15 @@ void FlipScheme()
 namespace {
     bool          gPendValid = false;
     unsigned char gPendMode = 0, gPendB5 = 0, gPendB6 = 0;
-    bool          gPendAirDash = false;
     unsigned      gPendT = 0;
 }
 
 bool ActionMove_TryBufferTeleport(unsigned char mode, unsigned char b5,
-                                         unsigned char b6, bool airDash)
+                                         unsigned char b6)
 {
     if (!Combat_TeleportInFlight()) return false;
     gPendValid = true; gPendMode = mode; gPendB5 = b5; gPendB6 = b6;
-    gPendAirDash = airDash; gPendT = (unsigned)SDL_GetTicks();
+    gPendT = (unsigned)SDL_GetTicks();
     return true;
 }
 
@@ -631,47 +509,15 @@ void ActionMove_FlushPendingTeleport()
     if ((unsigned)SDL_GetTicks() - gPendT > 1600) return;   // stale
     const bool sent = EmitDashFrame(gPendMode, gPendB5, gPendB6,
                                     "buffered-teleport");
-    if (sent) {
-        if (gPendAirDash) gActionJump.OnAirDash();
-        else gActionJump.CancelAir();
-    }
+    if (sent) gActionJump.CancelAir();   // teleport-class arrival
 }
 
 void ActionMove_OnTeleportLanded()
 {
     ResetDirectDrive();
-    // Train 95: a DASH landing starts the glide. The handler has
-    // already adopted the server's tile + render position; the
-    // glide rewinds the RENDER position to the send point and
-    // plays it forward in ActionMove_Tick. A landing that arrives
-    // late (> 1.5 s after the send) or barely moved (< 2 tiles)
-    // is not a dash landing -- no glide.
-    if (gWireMode == 0 && Hero) {
-        const unsigned now = (unsigned)SDL_GetTicks();
-        const float dx = HeroC()->Object.Position[0] - gWireFromPos[0];
-        const float dy = HeroC()->Object.Position[1] - gWireFromPos[1];
-        const float adx = dx < 0.0f ? -dx : dx;
-        const float ady = dy < 0.0f ? -dy : dy;
-        const float tiles = (adx > ady ? adx : ady) / 100.0f;
-        if (now - gWireSentMs <= 1500 && tiles >= 2.0f) {
-            gGlideFrom[0] = gWireFromPos[0];
-            gGlideFrom[1] = gWireFromPos[1];
-            gGlideFrom[2] = gWireFromPos[2];
-            gGlideTo[0] = HeroC()->Object.Position[0];
-            gGlideTo[1] = HeroC()->Object.Position[1];
-            gGlideTo[2] = HeroC()->Object.Position[2];
-            unsigned dur = (unsigned)(tiles * 30.0f);   // ~33 tiles/s
-            if (dur < 90) dur = 90;
-            if (dur > 240) dur = 240;
-            gGlideDurMs   = dur;
-            gGlideStartMs = now;
-            gGlideActive  = true;
-            HeroC()->Object.Angle[2] = CreateAngle(gGlideFrom[0], gGlideFrom[1],
-                                                   gGlideTo[0], gGlideTo[1]);
-            ActLog("ACTION: dash glide %.1f tiles over %u ms", tiles, dur);
-        }
-    }
-    gWireMode = 0xFF;   // consumed by this landing, whatever it was
+    // Train 143: the Train 95 dash glide that used to start here is
+    // gone with the dash -- every landing is a teleport landing and
+    // keeps the pure vanish/reappear.
 }
 
 bool ActionMove_IsAction()
@@ -732,30 +578,6 @@ bool ActionMove_BlinkToTarget(int targetIdx)
     ActLog("ACTION: blink-to-lock %s (key %d) %s",
            EntityName::Get((char*)tgt), (int)tgt->Key, sent ? "sent" : "NOT SENT");
     return sent;
-}
-
-// Train 48: pad dash state — a stored screen-space direction the
-// Train 90: read by ActionMove_PadDash at the press to aim the wire dash.
-int      gPadDashX = 0, gPadDashY = -1;
-
-void ActionMove_PadDashDir(int sx, int sy)
-{
-    if (sx == 0 && sy == 0) { gPadDashX = 0; gPadDashY = -1; }   // neutral stick: forward
-    else { gPadDashX = sx; gPadDashY = sy; }
-}
-
-void ActionMove_PadDash()
-{
-    // MEAMU Train 90: the pad dash is the WIRE dash (see DashScan).
-    // Action: the left-stick direction, camera-relative via the
-    // projection picker (neutral stick = screen-up = camera
-    // forward). Classic: the hero's facing. Server-paced relocation
-    // with the step-back landing; Bounce 33's window covers it.
-    int dir = -1;
-    if (gActionCamera.SchemeIsAction()) dir = DashDirFromScreenVec(gPadDashX, gPadDashY);
-    if (dir < 0) dir = DashDirFromFacing();
-    if (dir >= 0) SendDashRequest(0, dir);
-    ActLog("ACTION: pad dash (dir %d)", dir);
 }
 
 bool ActionMove_CameraLocked()
@@ -1009,7 +831,7 @@ bool ActionMove_TeleportToPoint(int tileX, int tileY)
     }
     // MEAMU Train 92: same mid-flight buffering for point teleports
     // (marker fire / double-click during a flight).
-    if (ActionMove_TryBufferTeleport(kDashModeClickTp, (BYTE)tx, (BYTE)ty, false)) {
+    if (ActionMove_TryBufferTeleport(kDashModeClickTp, (BYTE)tx, (BYTE)ty)) {
         ActLog("ACTION: click-teleport buffered (teleport in flight)");
         gActionJump.CancelAir();
         return true;
@@ -1112,25 +934,6 @@ bool ActionMove_TryEventTeleport(int uiX, int uiY)
 
 void ActionMove_Tick()
 {
-    // Train 95: advance the dash glide (render position only --
-    // the logical tile has been the server's since the landing).
-    if (gGlideActive && Hero) {
-        const unsigned now = (unsigned)SDL_GetTicks();
-        const unsigned el = now - gGlideStartMs;
-        if (el >= gGlideDurMs) {
-            HeroC()->Object.Position[0] = gGlideTo[0];
-            HeroC()->Object.Position[1] = gGlideTo[1];
-            HeroC()->Object.Position[2] = gGlideTo[2];
-            gGlideActive = false;
-        } else {
-            const float t = (float)el / (float)gGlideDurMs;
-            const float e = 1.0f - (1.0f - t) * (1.0f - t);   // ease-out: fast launch, settle in
-            HeroC()->Object.Position[0] = gGlideFrom[0] + (gGlideTo[0] - gGlideFrom[0]) * e;
-            HeroC()->Object.Position[1] = gGlideFrom[1] + (gGlideTo[1] - gGlideFrom[1]) * e;
-            HeroC()->Object.Position[2] = gGlideFrom[2] + (gGlideTo[2] - gGlideFrom[2]) * e;
-        }
-    }
-
     if (!gInit) {
         gInit = true;
         gScheme = gUserSettings.GetControlScheme();
@@ -1158,36 +961,22 @@ void ActionMove_Tick()
     const int wantY = (KeyHeld(0x53) || KeyHeld(40) ? 1 : 0) -
                       (KeyHeld(0x57) || KeyHeld(38) ? 1 : 0);
 
-    // Double-tap -> dash. A press consumed by a dash must not also walk:
-    // while EVERY held direction slot is consumed, the drive stays off.
-    DashScan(now, wantX, wantY);
-    // MEAMU Train 37: keep the shared burst flag honest every step
-    // (the render seam refreshes it per frame too).
-    NinjaRun::gDashBurst = (NinjaRun::gDashBurstEndMs != 0 &&
-                            (int)(now - NinjaRun::gDashBurstEndMs) < 0);
-    if (!NinjaRun::gDashBurst) NinjaRun::gDashBurstEndMs = 0;
-    // MEAMU Train 16 (Fix 4): while a dash/teleport is in flight the
+    // Train 143: direction presses are tracked ONLY for the brake
+    // discipline below (a fresh press takes control back). The
+    // double-tap dash this slot used to fire is removed.
+    TrackDrivePresses(now);
+    // MEAMU Train 16 (Fix 4): while a teleport is in flight the
     // drive stays OFF even when another direction is still held live —
     // no steps between the request and the landing. When the brake
     // clears on landing, the still-held keys resume the drive on the
     // next tick (correct shooter behaviour); the steps BEFORE the
     // teleport were the bug.
     if (DashBrakeActive(now)) { StopDrive(); return; }
-    bool anyHeld = false, anyLive = false;
-    for (int s = 0; s < 4; ++s) {
-        if (!gTaps[s].held) continue;
-        anyHeld = true;
-        if (!gTaps[s].consumed) anyLive = true;
-    }
-    // Train 90: the Train 48 pad-dash drive override is GONE -- the
-    // dash is a wire relocation now; nothing auto-drives after it
-    // (the manual-movement law).
+    // Train 143: the old anyHeld/anyLive gate read the tap slots'
+    // dash-consumed flag, which no code set anymore; with the dash
+    // gone the gate is exactly "a direction is held".
     int effX = wantX, effY = wantY;
-    if (!anyHeld || (wantX == 0 && wantY == 0) || !anyLive) {
-        StopDrive();
-        return;
-    }
-    if (!anyLive) {
+    if (wantX == 0 && wantY == 0) {
         StopDrive();
         return;
     }

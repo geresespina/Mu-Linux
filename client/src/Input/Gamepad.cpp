@@ -77,7 +77,7 @@
 #include "Input/NavMove.h"       // NavMove_ArrowsHeld (movement yield)
 #include "Render/ActionCamera.h"  // Train 48: scheme + pointer lock + OnMouseDelta
 #include "Input/TargetLock.h"     // Train 64: pad-cast auto-lock
-#include "Input/ActionMove.h"     // Train 48: ActionMove_PadDash
+#include "Input/ActionMove.h"     // teleport verbs (Train 143: pad dash removed)
 #include "Input/Fishing.h"        // Train 56: fishing verb
 #include "Input/PadMap.h"         // Train 100: the account pad map drives the sheet
 #include "UI/MiniMap.h"           // Train 118: the mapped minimap verb toggles gMiniMap
@@ -1292,7 +1292,7 @@ void PadBuffer_FlushTeleport()
 // MEAMU Train 64 (G's ruling, 2026-11-20): ONE PAD MAP, ALWAYS.
 // This button tick now runs in BOTH schemes — the Action sheet IS
 // the pad sheet: RT teleport targeting · LT 2 · X 3 · Y 4 · B 5 ·
-// A Dash · RB 6 · R3 Blink · View 7 · L3 8 · D-up 9 · D-down 10 ·
+// A Teleport (Train 143; Dash removed) · RB 6 · R3 Pickup ·
 // LB lock · D-Left fishing · Start scheme toggle. What differs by
 // scheme is only the STICKS (Action: WASD + aim; Classic: cursor
 // steering) and LB's lock flavour (Action: the verb; Classic: a
@@ -1332,8 +1332,15 @@ void PadButtonsTick(unsigned now, float dt, bool actionPad)
     ctl[PC_DLEFT] = PadButton(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
     ctl[PC_DRIGHT] = PadButton(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
     const auto held = [&ctl](PadAction a) -> bool {
-        const int c = PadMap_ControlFor(a);
-        return c >= 0 && ctl[c];
+        // Train 143: an action may live on TWO controls in the
+        // Default preset (PA_TELEPORT = LT + A, G's order) -- the
+        // verb reads held when ANY carrier is held. Every other
+        // action has exactly one carrier (account maps enforce
+        // it), so this is the old first-carrier read for them.
+        for (int c = 0; c < PC_COUNT; c++) {
+            if (PadMap_ActionFor(c) == a && ctl[c]) return true;
+        }
+        return false;
     };
 
     const bool prevCastHeld = gActionPadCastHeld;
@@ -1519,27 +1526,6 @@ void PadButtonsTick(unsigned now, float dt, bool actionPad)
         const bool dl = held(PA_FISHING);
         if (dl && !s_FishPrev) { Fishing_Verb(); PadLog("PAD: fishing verb (mapped)"); }
         s_FishPrev = dl;
-    }
-
-    {   // Dash (Train 90 put it on A; the map decides now). Both
-        // schemes -- it is a BUTTON, so it lives here, not in the
-        // sticks tick. In Action the left stick aims the dash; in
-        // Classic there is no WASD stick, so the dash takes the
-        // hero's facing.
-        static bool s_DashPrev = false;
-        const bool aBtn = held(PA_DASH);
-        if (aBtn && !s_DashPrev) {
-            if (actionPad) {
-                float ldx, ldy;
-                StickVector(PadAxis(SDL_GAMEPAD_AXIS_LEFTX),
-                            PadAxis(SDL_GAMEPAD_AXIS_LEFTY), ldx, ldy);
-                const int sx = (ldx >  0.38f) ? 1 : (ldx < -0.38f) ? -1 : 0;
-                const int sy = (ldy >  0.38f) ? 1 : (ldy < -0.38f) ? -1 : 0;
-                ActionMove_PadDashDir(sx, sy);
-            }
-            ActionMove_PadDash();
-        }
-        s_DashPrev = aBtn;
     }
 
     {   // Scheme toggle (Train 62 put it on Start; the map

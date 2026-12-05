@@ -21,7 +21,6 @@
 #include "Input/Fishing.h"      // Train 56: fishing verb   // MEAMU Train 39 diagnostic     // ActionMove_TeleportToPoint (Train 35 blink)
 #include "Input/Gamepad.h"      // Train 82: TpTarget verbs (shared with the pad)
 namespace Platform { void InjectVirtualKey(int vk, bool down); }   // Train 82: the '2' mirror for RMB
-#include "Game/NinjaRun.h"        // Train 37: dash burst flag refresh
 #include "globals.h"              // Hero, InputEnable, DAT_083a7c24
 #include <SDL3/SDL.h>             // SDL_GetTicks
 #include <cmath>
@@ -81,12 +80,6 @@ void CActionJump::Update()
             sLastAction = act; sLastSkill = skl; sLastStage = stg; sLastCur = cur;
         }
     }
-    // MEAMU Train 37: the pure-dash burst flag is derived here per
-    // frame (the drive tick refreshes it per step too) so it can
-    // never stick on across a scheme flip or a closed UI.
-    NinjaRun::gDashBurst = (NinjaRun::gDashBurstEndMs != 0 &&
-                            (int)(now - NinjaRun::gDashBurstEndMs) < 0);
-    if (!NinjaRun::gDashBurst) NinjaRun::gDashBurstEndMs = 0;
     float dt = m_LastTick ? (float)(now - m_LastTick) / 1000.0f : 0.0f;
     m_LastTick = now;
     if (dt > 0.1f) dt = 0.1f;  // clamp tab-outs / hitches
@@ -237,11 +230,9 @@ void CActionJump::Update()
     }
 }
 
-// MEAMU Train 29 built these for the hop's air state (air-dash glide /
-// teleport air-cancel). Train 35 removed the jump: there is no air
-// state, so both are no-ops. The call sites in ActionMove stand —
-// a dash or teleport simply has no air to convert or cancel. The
-// GunZ chain lives on the ground now: dash (no cooldown) and the
-// Space blink extend each other in any order.
-void CActionJump::OnAirDash() {}
+// MEAMU Train 29 built this for the hop's air state (teleport
+// air-cancel). Train 35 removed the jump: there is no air state,
+// so it is a no-op; the call sites in ActionMove stand — a teleport
+// simply has no air to cancel. (Train 143 removed OnAirDash with
+// the dash; its last callers were the dash sends.)
 void CActionJump::CancelAir() {}
