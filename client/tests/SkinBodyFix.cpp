@@ -6,7 +6,7 @@
 // contra la tabla de casos que importa:
 //
 //   - las 4 skins vivas (8,50..53) y las futuras (54+) → true
-//   - la armadura custom más alta que NO es skin (8,47 Majin Buu, y el
+//   - la armadura custom más alta que NO es skin (y el
 //     borde 8,49) → false: un set jamás apaga el cuerpo
 //   - armaduras vanilla de la sección 8 (subs 0..21) → false
 //   - otras secciones con sub >= 50 (casco, pets Biju) → false
@@ -60,9 +60,10 @@ int main()
     Expect(RawType(8, 64), true,  "future skin (8,64)");
     Expect(RawType(8, 511), true, "last skin slot (8,511)");
 
-    // Sets: jamás. El borde exacto y la custom más alta viva (8,47).
+    // Sets: jamás. El borde exacto.
+    // MEAMU DB-REMOVAL (2026-12-04): the (8,47) case named the removed
+    // DB-derived armor set; the set is gone, so the case is gone.
     Expect(RawType(8, 49), false, "edge (8,49)");
-    Expect(RawType(8, 47), false, "Majin Buu Armor (8,47)");
     Expect(RawType(8, 44), false, "Tobi Armor (8,44)");
     Expect(RawType(8, 33), false, "first custom armor (8,33)");
     Expect(RawType(8, 21), false, "last vanilla armor (8,21)");

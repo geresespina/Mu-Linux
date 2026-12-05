@@ -52,13 +52,12 @@ void Stamp(int index, uint16_t perMille, uint32_t now)
 // Boss classes that also print their numeric % on the bar — the
 // %-fight layer (damage talk is % in this house). 155-164 = the ten
 // wild Biju; 174/175 = Selupan / Winged Balgass (the same world
-// bosses the stock bar's carve-out already recognises); 193-197 =
-// the Multiverse boss rotation (Kaido, Porunga, Majin Buu, Zamasu,
-// Exodia).
+// bosses the stock bar's carve-out already recognises).
+// MEAMU DB-REMOVAL (2026-12-04): classes 193-197 (the removed rotating
+// boss module's bosses) no longer get boss-% treatment.
 bool IsBossClass(int cls)
 {
-    return (cls >= 155 && cls <= 164) || cls == 174 || cls == 175 ||
-           (cls >= 193 && cls <= 197);
+    return (cls >= 155 && cls <= 164) || cls == 174 || cls == 175;
 }
 
 // The hero's own bar needs no wire: gHeroVitals already carries the
