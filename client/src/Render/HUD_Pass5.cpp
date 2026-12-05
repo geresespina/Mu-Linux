@@ -280,10 +280,6 @@ extern "C" void __cdecl sub_4BB940(float HeightArg, float xArg, float yArg,
         // MEAMU 2026-11-18 (Train 3): Dragon Sage Mode -- dedicated
         // texture (bitmap 0x0c9), see Model_SkillEffects.cpp.
         GL_DrawTexture(0x0c9, fx, fy, fw, fh, 0.0f, 0.0f, 1.0f, 1.0f, 1, 1);
-    } else if (v10 == 77) {
-        // MEAMU 2026-11-21 (Train 101): Dragon Form -- the form
-        // texture (0x106), same as 61/74; the model is its identity.
-        GL_DrawTexture(0x106, fx, fy, fw, fh, 0.0f, 0.0f, 1.0f, 1.0f, 1, 1);
     } else if (v10 == 78) {
         // MEAMU 2026-11-21 (Train 101): Super Healing -- the Sage
         // leaf (0x134), its Senju mode family.
@@ -292,13 +288,15 @@ extern "C" void __cdecl sub_4BB940(float HeightArg, float xArg, float yArg,
         // MEAMU 2026-11-21 (Train 101): Super Defense -- the
         // Mangekyou texture (299), its Uchiha mode family.
         GL_DrawTexture(299, fx, fy, fw, fh, 0.0f, 0.0f, 1.0f, 1.0f, 1, 1);
-    } else if (v10 == 80 || v10 == 83) {
+    } else if (v10 == 80 || v10 == 83 || v10 == 84) {
         // MEAMU 2026-11-21 (Train 108): Amaterasu / Tsukuyomi --
         // the Mangekyou texture (299), their Uchiha family.
+        // MEAMU 2026-12-04 (Train 144): + 84 Black Flame Zone, same family.
         GL_DrawTexture(299, fx, fy, fw, fh, 0.0f, 0.0f, 1.0f, 1.0f, 1, 1);
-    } else if (v10 == 81) {
+    } else if (v10 == 81 || v10 == 85) {
         // MEAMU 2026-11-21 (Train 108): Deep Forest Bloom -- the
         // Sage leaf (0x134), its Senju family.
+        // MEAMU 2026-12-04 (Train 144): + 85 Forest Trap, same family.
         GL_DrawTexture(0x134, fx, fy, fw, fh, 0.0f, 0.0f, 1.0f, 1.0f, 1, 1);
     } else if (v10 == 82) {
         // MEAMU 2026-11-21 (Train 108): Thousand Hands -- the

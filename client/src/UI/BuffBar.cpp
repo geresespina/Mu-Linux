@@ -88,12 +88,6 @@ void DrawSkillIcon(int skill, float x, float y)
         GL_DrawTexture(0x106, x, y, (float)IconW, (float)IconH, 0.0f, 0.0f, 1.0f, 1.0f, 1, 1);
         return;
     }
-    if (skill == 77) {
-        // MEAMU 2026-11-21 (Train 101): Dragon Form -- the form
-        // texture (0x106), same as 61/74.
-        GL_DrawTexture(0x106, x, y, (float)IconW, (float)IconH, 0.0f, 0.0f, 1.0f, 1.0f, 1, 1);
-        return;
-    }
     if (skill == 78) {
         // MEAMU 2026-11-21 (Train 101): Super Healing -- the Sage
         // leaf (0x134), its Senju mode family.
@@ -106,15 +100,17 @@ void DrawSkillIcon(int skill, float x, float y)
         GL_DrawTexture(299, x, y, (float)IconW, (float)IconH, 0.0f, 0.0f, 1.0f, 1.0f, 1, 1);
         return;
     }
-    if (skill == 80 || skill == 83) {
+    if (skill == 80 || skill == 83 || skill == 84) {
         // MEAMU 2026-11-21 (Train 108): Amaterasu / Tsukuyomi --
         // the Mangekyou texture (299), their Uchiha family.
+        // MEAMU 2026-12-04 (Train 144): + 84 Black Flame Zone, same family.
         GL_DrawTexture(299, x, y, (float)IconW, (float)IconH, 0.0f, 0.0f, 1.0f, 1.0f, 1, 1);
         return;
     }
-    if (skill == 81) {
+    if (skill == 81 || skill == 85) {
         // MEAMU 2026-11-21 (Train 108): Deep Forest Bloom -- the
         // Sage leaf (0x134), its Senju family.
+        // MEAMU 2026-12-04 (Train 144): + 85 Forest Trap, same family.
         GL_DrawTexture(0x134, x, y, (float)IconW, (float)IconH, 0.0f, 0.0f, 1.0f, 1.0f, 1, 1);
         return;
     }
@@ -275,7 +271,6 @@ bool ModeDetailText(int effect, const unsigned short* value, char* out, size_t s
         case 68: // Biju Mode
         case 69: // Chakra Cloak
         case 71: // Perfect Susanoo
-        case 72: // Dragon Form
         case 77: // Thousand Hands (Train 109): value[0] = 300 -> Damage x4.000
             FormatDetailMultiplier(value[0], mult, sizeof(mult));
             Platform::TextFormatSecure(out, size, "Damage %s", mult);
@@ -311,12 +306,12 @@ void CBuffBar::Receive(const unsigned char* packet, int size)
     // never seen. Losses are not recorded (the record is only
     // consulted while the form bit is on; the next form cast
     // overwrites it).
-    if (msg.state && (msg.skill == 61 || msg.skill == 74 || msg.skill == 77 || msg.skill == 82))  // + 77 Dragon Form (Train 102), + 82 Thousand Hands (Train 109)
+    if (msg.state && (msg.skill == 61 || msg.skill == 74 || msg.skill == 82))  // + 77 Dragon Form (Train 102), + 82 Thousand Hands (Train 109)
         BijuTransform::NoteFormSource((void*)(uintptr_t)DAT_07abf5d8, (int)msg.skill);
     // MEAMU TRAIN 104: a form effect LOSS erases the durable source
     // record, so the name-keyed table can never resurrect a form
     // the player has already left.
-    if (!msg.state && (msg.skill == 61 || msg.skill == 74 || msg.skill == 77 || msg.skill == 82))
+    if (!msg.state && (msg.skill == 61 || msg.skill == 74 || msg.skill == 82))
         BijuTransform::ForgetFormSource((void*)(uintptr_t)DAT_07abf5d8);
     int slot = 0;
     while (slot < m_Count && m_Buffs[slot].effect != msg.effect) ++slot;
