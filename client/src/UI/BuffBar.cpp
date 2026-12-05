@@ -120,6 +120,13 @@ void DrawSkillIcon(int skill, float x, float y)
         GL_DrawTexture(0x106, x, y, (float)IconW, (float)IconH, 0.0f, 0.0f, 1.0f, 1.0f, 1, 1);
         return;
     }
+    if (skill == 86) {
+        // MEAMU 2026-12-05 (Train 146): Verdant Colossus -- the
+        // form texture (0x106), like the other form skills; the
+        // model is its identity.
+        GL_DrawTexture(0x106, x, y, (float)IconW, (float)IconH, 0.0f, 0.0f, 1.0f, 1.0f, 1, 1);
+        return;
+    }
     if (skill == 75) {
         // MEAMU 2026-11-18 (Train 3): Dragon Sage Mode -- dedicated
         // texture (bitmap 0x0c9), see Model_SkillEffects.cpp.
@@ -271,6 +278,7 @@ bool ModeDetailText(int effect, const unsigned short* value, char* out, size_t s
         case 68: // Biju Mode
         case 69: // Chakra Cloak
         case 71: // Perfect Susanoo
+        case 78: // Verdant Colossus (Train 146): value[0] = 200 -> Damage x3.000
         case 77: // Thousand Hands (Train 109): value[0] = 300 -> Damage x4.000
             FormatDetailMultiplier(value[0], mult, sizeof(mult));
             Platform::TextFormatSecure(out, size, "Damage %s", mult);
@@ -306,12 +314,12 @@ void CBuffBar::Receive(const unsigned char* packet, int size)
     // never seen. Losses are not recorded (the record is only
     // consulted while the form bit is on; the next form cast
     // overwrites it).
-    if (msg.state && (msg.skill == 61 || msg.skill == 74 || msg.skill == 82))  // + 77 Dragon Form (Train 102), + 82 Thousand Hands (Train 109)
+    if (msg.state && (msg.skill == 61 || msg.skill == 74 || msg.skill == 82 || msg.skill == 86))  // + 77 Dragon Form (Train 102), + 82 Thousand Hands (Train 109), + 86 Verdant Colossus (Train 146)
         BijuTransform::NoteFormSource((void*)(uintptr_t)DAT_07abf5d8, (int)msg.skill);
     // MEAMU TRAIN 104: a form effect LOSS erases the durable source
     // record, so the name-keyed table can never resurrect a form
     // the player has already left.
-    if (!msg.state && (msg.skill == 61 || msg.skill == 74 || msg.skill == 82))
+    if (!msg.state && (msg.skill == 61 || msg.skill == 74 || msg.skill == 82 || msg.skill == 86))
         BijuTransform::ForgetFormSource((void*)(uintptr_t)DAT_07abf5d8);
     int slot = 0;
     while (slot < m_Count && m_Buffs[slot].effect != msg.effect) ++slot;
@@ -345,7 +353,7 @@ bool CBuffBar::FormDamage(int& pct, int& skill) const
         // learned it, so in Thousand Hands the FORM headline showed
         // no x4.0 and no gold factor chip (G's report from live
         // play). The server already sends value[0]=300 for it.
-        if (b.effect == 68 || b.effect == 71 || b.effect == 72 || b.effect == 77) {
+        if (b.effect == 68 || b.effect == 71 || b.effect == 72 || b.effect == 77 || b.effect == 78) {  // + 78 Verdant Colossus (Train 146)
             pct = b.value[0];
             skill = b.skill;
             return pct > 0;

@@ -125,7 +125,7 @@ void __cdecl RenderSkillIcon(int iIndex, float x, float y, float width, float he
                skillId == 72 || skillId == 73 || skillId == 74 || skillId == 75 || skillId == 76 ||
                skillId == 78 || skillId == 79 ||
                skillId == 80 || skillId == 81 || skillId == 82 || skillId == 83 ||
-               skillId == 84 || skillId == 85) {  // + 80-83 clan skills (Train 108), + 84/85 mirror zones (Train 144); 77 Form D excised (Train 144)
+               skillId == 84 || skillId == 85 || skillId == 86) {  // + 80-83 clan skills (Train 108), + 84/85 mirror zones (Train 144), + 86 Verdant Colossus (Train 146); 77 Form D excised (Train 144)
         // MEAMU 2026-11-18 (Train 3): 72 Biju Bond -> Jinchuriki
         // texture (it ignites that mode); 73 Chakra Cloak -> 0x0c8;
         // 74 Perfect Susanoo -> Biju texture (shared form bit; the

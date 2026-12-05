@@ -70,6 +70,7 @@ void DrawSkillIcon(int skill, float x, float y)
     if (skill == 76) { GL_DrawTexture(0x135, x, y, (float)kIconW, (float)kIconH, 0.0f, 0.0f, 1.0f, 1.0f, 1, 1); return; }
     if (skill == 73) { GL_DrawTexture(0x0c8, x, y, (float)kIconW, (float)kIconH, 0.0f, 0.0f, 1.0f, 1.0f, 1, 1); return; }
     if (skill == 74) { GL_DrawTexture(0x106, x, y, (float)kIconW, (float)kIconH, 0.0f, 0.0f, 1.0f, 1.0f, 1, 1); return; }
+    if (skill == 86) { GL_DrawTexture(0x106, x, y, (float)kIconW, (float)kIconH, 0.0f, 0.0f, 1.0f, 1.0f, 1, 1); return; }  // TRAIN 146: Verdant Colossus, the form texture like its mirror
     if (skill == 75) { GL_DrawTexture(0x0c9, x, y, (float)kIconW, (float)kIconH, 0.0f, 0.0f, 1.0f, 1.0f, 1, 1); return; }
     // MEAMU 2026-11-21 (Train 102): the Dragon Form wave -- same
     // textures as BuffBar (77 form 0x106, 78 Sage leaf 0x134,

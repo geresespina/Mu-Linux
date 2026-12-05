@@ -817,6 +817,63 @@ void *CharacterEffects_TickLate(intptr_t entity, CharacterEffectScratch &scratch
             }
         }
 
+        // ── 0j. Aura Verdant Colossus (DESVIACION, solo cliente;
+        // MEAMU 2026-12-05, Train 146) ─────────────────────────
+        // The Clan A forest titan (class 233, skill 86): twin of
+        // the 0g stack -- same 4 sprites 0x47e, same shared form
+        // halo, same ember cadence -- in forest green breathing
+        // to leaf gold: deep forest (0.08, 0.35, 0.12) to living
+        // green-gold (0.35, 0.75, 0.20), core lightened toward
+        // pollen gold (0.85, 0.95, 0.45). Gate == 233 exactly, so
+        // it follows the Colossus body and nothing else (Form T
+        // at 232 keeps its own treatment, untouched).
+        if (bVar7 == 0xFF && AsCharacter(puVar13)->Dead == 0 &&
+            !gUserSettings.GetAntilag(ANTILAG_GLOW) &&
+            (*(DWORD*)((BYTE*)puVar13 + 120) & 0x2000) != 0 &&
+            BijuTransform::FormClassForEntity((const CHARACTER*)puVar13) == 233) {
+            const float vc7 = 0.5f - 0.5f * cosf(WorldTime * (2.0f * 3.14159265f / 1500.0f));
+            float vcBase[3] = { 0.08f + (0.35f - 0.08f) * vc7,
+                                0.35f + (0.75f - 0.35f) * vc7,
+                                0.12f + (0.20f - 0.12f) * vc7 };
+            const float vcPulse = 0.85f + 0.25f * vc7;
+            float vcLight[3] = { vcBase[0] * vcPulse,
+                                 vcBase[1] * vcPulse,
+                                 vcBase[2] * vcPulse };
+            float vcPos[3] = { AsObject(puVar13)->Position[0],
+                               AsObject(puVar13)->Position[1],
+                               AsObject(puVar13)->Position[2] };
+            float vcHalo[3] = { vcBase[0] * 0.16f, vcBase[1] * 0.16f, vcBase[2] * 0.16f };
+            Equipment_AddSprite(0x47e, vcPos, kFormAuraHalo, vcHalo,
+                                (intptr_t)puVar13, 0.0f, 0);
+            float vcGround[3] = { vcLight[0] * 0.45f, vcLight[1] * 0.45f, vcLight[2] * 0.45f };
+            Equipment_AddSprite(0x47e, vcPos, kFormAuraHalo * 0.739f, vcGround,
+                                (intptr_t)puVar13, 0.0f, 0);
+            float vcOff[3] = { 0.0f, 0.0f, 0.0f };
+            float vcBody[3];
+            BMD_TransformPosition(pvVar23,
+                (float *)((intptr_t)AsObject(puVar13)->BoneMatrices + 0 * 0x30),
+                vcOff, vcBody, '\x01');
+            Equipment_AddSprite(0x47e, vcBody, kFormAuraHalo * 0.5f, vcLight,
+                                (intptr_t)puVar13, 0.0f, 0);
+            float vcCore[3] = { vcBase[0] + (0.85f - vcBase[0]) * 0.45f,
+                                vcBase[1] + (0.95f - vcBase[1]) * 0.45f,
+                                vcBase[2] + (0.45f - vcBase[2]) * 0.45f };
+            Equipment_AddSprite(0x47e, vcBody, kFormAuraHalo * 0.239f, vcCore,
+                                (intptr_t)puVar13, 0.0f, 0);
+            const int vcPhase = (int)(((intptr_t)puVar13 >> 5) & 0x3F);
+            if ((((int)WorldTime + vcPhase) % 120) < 16) {
+                float vcEmber[3] = { vcBase[0], vcBase[1], vcBase[2] };
+                const float vcAng = (WorldTime + (float)vcPhase * 61.0f) *
+                                    (2.0f * 3.14159265f / 2400.0f);
+                const float vcRad = 23.0f * 18.0f;
+                float emberPos[3] = { vcBody[0] + cosf(vcAng) * vcRad,
+                                      vcBody[1] + sinf(vcAng) * vcRad,
+                                      vcBody[2] };
+                Particle_Spawn(0x4ab, emberPos, (float *)(puVar13 + 7),
+                               vcEmber, 0, 0.9f, 0);
+            }
+        }
+
         // ── 1. Glove sparkle: class byte (cls&7)==0 + (cls_skin&0xF8)==8 ───
         // (DK 2nd-tier with specific skin range): sprite + sin halo at bone 19
         if (((*(BYTE *)&((CHARACTER*)(uintptr_t)(param_1))->Class & 7) == 0) &&

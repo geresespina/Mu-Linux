@@ -471,6 +471,18 @@ void PacketHandler_0x19(BYTE* pkt)
         goto common_tail;
     }
 
+    case 0x56:  // 86 Verdant Colossus (MEAMU 2026-12-05, Train 146)
+    {
+        // Remote cast (pose-less, Train 7) -- mirror of 0x52. The
+        // form itself is the BijuTransform render (bit 0x2000
+        // state, class 233).
+        // MEAMU TRAIN 146: witness feed -- with this cast
+        // recorded, BijuTransform resolves the form to the
+        // forest titan (233) regardless of pet slot or name.
+        BijuTransform::NoteFormSource(caster, 86);
+        goto common_tail;
+    }
+
     case 0x52:  // 82 Thousand Hands (MEAMU 2026-11-21, Train 109)
     {
         // Remote cast (pose-less, Train 7) -- mirror of 0x4D. The

@@ -1062,7 +1062,7 @@ static Attack_Flow97k Attack_ElfBranch97k(char* entity, int iType)
 
     CheckTarget(AsCharacter(entity));               // IDA L1778 (retorno ignorado)
 
-    if (iType == 57 || iType == 58 || iType == 72 || iType == 73 || iType == 74 || iType == 76 || iType == 78 || iType == 79 || iType == 81 || iType == 82) {  // + 77/78/79 (Train 102), + 81 Deep Forest Bloom (Train 108 fix), + 82 Thousand Hands (Train 109)
+    if (iType == 57 || iType == 58 || iType == 72 || iType == 73 || iType == 74 || iType == 76 || iType == 78 || iType == 79 || iType == 81 || iType == 82 || iType == 86) {  // + 77/78/79 (Train 102), + 81 Deep Forest Bloom (Train 108 fix), + 82 Thousand Hands (Train 109), + 86 Verdant Colossus (Train 146)
         // MEAMU (2026-11-14): Omni Buff -- auto-cast sobre el heroe,
         // mismo envio 0x19 auto-objetivo que las invocaciones.
         // MEAMU (2026-11-18): + 72 Biju Bond, 73 Chakra Cloak,
@@ -1234,6 +1234,7 @@ static void Attack_WarriorBranch97k(char* entity)
         return;
     }
     case 76:                                                  // MEAMU (2026-11-18) -- Biju Legion: self-cast, comparte el cuerpo del 48
+    case 86:                                                  // MEAMU (2026-12-05, Train 146) -- Verdant Colossus: self-cast form toggle, comparte el cuerpo del 48
     case 82:                                                  // MEAMU (2026-11-21, Train 109) -- Thousand Hands: self-cast form toggle, comparte el cuerpo del 48
     case 81:                                                  // MEAMU (2026-11-21, Train 108 fix) -- Deep Forest Bloom: self-AoE cast, comparte el cuerpo del 48
     case 79:                                                  // MEAMU (2026-11-21, Train 108 fix) -- Super Defense: self-cast, comparte el cuerpo del 48 (faltaba en esta rama)
@@ -1253,7 +1254,7 @@ static void Attack_WarriorBranch97k(char* entity)
         // MEAMU TRAIN 65: a form cast (61 Biju / 74 Susanoo) loads
         // the form models NOW, in input context -- not at first
         // render (see BijuTransform::PreloadFormModels).
-        if (iType == 61 || iType == 74) BijuTransform::PreloadFormModels();
+        if (iType == 61 || iType == 74 || iType == 86) BijuTransform::PreloadFormModels();  // + 86 Verdant Colossus (Train 146)
         // MEAMU TRAIN 7 (2026-11-19): los siete transforms de modo
         // (58-61, 73-75) castean SIN pose -- ni accion 63 ni freno
         // de movimiento; el modo se enciende alrededor del
@@ -1669,6 +1670,7 @@ static void Attack_WizardBranch97k(char* entity)
         Attack_SendSkill19_97k(iType, (WORD)HeroKey);
         SetPlayerMagic(AsCharacter(entity));                 // IDA LABEL_1430
         return;
+    case 86:                                                  // MEAMU (2026-12-05, Train 146) -- Verdant Colossus: auto-cast 0x19 sobre el heroe
     case 82:                                                  // MEAMU (2026-11-21, Train 109) -- Thousand Hands: auto-cast 0x19 sobre el heroe
     case 81:                                                  // MEAMU (2026-11-21, Train 108 fix) -- Deep Forest Bloom: auto-cast 0x19 sobre el heroe
     case 79:                                                  // MEAMU (2026-11-21, Train 102) -- Super Defense: auto-cast 0x19 sobre el heroe
@@ -1796,6 +1798,7 @@ static bool Combat_IsAllyTargetSkill97k(int iType)
            iType == 72 ||   // Biju Bond (self)
            iType == 73 ||   // Chakra Cloak (self)
            iType == 74 ||   // Perfect Susanoo (self)
+           iType == 86 ||   // Verdant Colossus (self) (MEAMU 2026-12-05, Train 146)
            iType == 76 ||   // Biju Legion (self) (MEAMU 2026-11-18, Train 6 prep)
            iType == 78 ||   // Super Healing (self) (MEAMU 2026-11-21, Train 102)
            iType == 79;     // Super Defense (self) (MEAMU 2026-11-21, Train 102)
