@@ -5,6 +5,7 @@
 #include "stdafx.h"
 #include "UI/BuffBar.h"
 #include "Net/BijuProcVisuals.h"
+#include "Net/ZoneVisuals.h"   // MEAMU Train 145: F3/FF clan zone ground visuals
 #include "Input/Fishing.h"   // Train 56: F3 FE fishing signals
 #include "Input/ActionMove.h" // Train 87: landing resets the drive state
 #include "Input/Gamepad.h"   // Train 89: PadBuffer_FlushTeleport
@@ -1367,6 +1368,12 @@ void NetRecv_F3(BYTE* Msg, int Size, BYTE hdr, BYTE sub, bool bEncrypted)
                        // (F3:FB) — the GS's own computed combat numbers;
                        // see Net/ExactStats.h
             ExactStats::Receive((const uint8_t*)Msg, Size);
+            break;
+        }
+        case 0xFF: {  // MEAMU Train 145: mirror-zone ground visual (F3:FF)
+                       // — skill 84/85 zone centre + duration from the GS;
+                       // see Net/ZoneVisuals.h
+            ZoneVisuals::Receive((const BYTE*)Msg, Size);
             break;
         }
         case 0xFC: {  // MEAMU Train 10 + Bounce 11: fabricated-body flag
