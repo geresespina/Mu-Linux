@@ -421,6 +421,7 @@
 #include "Render/BijuTransform.h"   // MEAMU TRAIN 7: IsModeTransformSkill (casteo sin pose)
 #include "Input/TargetLock.h"       // MEAMU Train 73: verb lock writes the cast selection
 #include "Net/MoveMarkers.h"        // MEAMU Train 69: teleport vanish kick on the cast path
+#include "Net/ZoneVisuals.h"        // MEAMU Train 145: local zone prediction on the 84/85 cast path
 #include "Platform/ITimer.h"
 #include "Item/ContentCatalog.h"
 #include "Item/Item_Equip.h"
@@ -1318,6 +1319,17 @@ static void Attack_WarriorBranch97k(char* entity)
         const WORD targetKey108 = *(WORD*)((BYTE*)(uintptr_t)CharactersClient +
                                         CHARACTER_STRIDE * (int)MovementSkillTarget + EntityOffset(476));
         Attack_SendSkill19_97k(iType, targetKey108);
+        // MEAMU Train 145: skills 84/85 open a GROUND ZONE at the
+        // target's position — predict its visual locally at once
+        // (the GS's authoritative F3/FF refreshes this same zone
+        // inside ZoneVisuals' dedupe window; remote casts arrive
+        // by F3/FF alone).
+        if (iType == 84 || iType == 85) {
+            BYTE* zoneTarget = (BYTE*)(uintptr_t)CharactersClient +
+                               CHARACTER_STRIDE * (int)MovementSkillTarget;
+            ZoneVisuals::SpawnLocal(iType, AsObject(zoneTarget)->Position[0],
+                                    AsObject(zoneTarget)->Position[1]);
+        }
         SetPlayerMagic(AsCharacter(entity));
         return;
     }
@@ -1703,6 +1715,14 @@ static void Attack_WizardBranch97k(char* entity)
         const WORD targetKey108 = *(WORD*)((BYTE*)(uintptr_t)CharactersClient +
                                         CHARACTER_STRIDE * (int)MovementSkillTarget + EntityOffset(476));
         Attack_SendSkill19_97k(iType, targetKey108);
+        // MEAMU Train 145: local zone prediction (mirror of the
+        // first targeted body above).
+        if (iType == 84 || iType == 85) {
+            BYTE* zoneTarget = (BYTE*)(uintptr_t)CharactersClient +
+                               CHARACTER_STRIDE * (int)MovementSkillTarget;
+            ZoneVisuals::SpawnLocal(iType, AsObject(zoneTarget)->Position[0],
+                                    AsObject(zoneTarget)->Position[1]);
+        }
         SetPlayerMagic(AsCharacter(entity));
         return;
     }

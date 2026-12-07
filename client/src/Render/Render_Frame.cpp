@@ -218,6 +218,7 @@
 #include "Render/Render.h"
 #include "Render/Camera.h"
 #include "Render/Player_Render.h"
+#include "Net/ZoneVisuals.h"   // MEAMU Train 145: clan zone ground visuals
 
 // Forward decls for HUD helpers defined later in this TU.
 void Render_CharInfoPanel(void);
@@ -379,6 +380,7 @@ void Render_GameFrame(void)
     Render_BloodGore();             // MEAMU: blood splats + hurt vignette (after the damage popups)
     Render_BijuProcVisuals();       // MEAMU Train 2: Biju proc continuous visuals (orbs/steam/embers)
     Render_MoveMarkers();           // MEAMU: click-to-move + teleport markers
+    Render_ZoneVisuals();           // MEAMU Train 145: Black Flame / Forest Trap ground zones (84/85)
     Render_QuickButtons();          // sub_4F5820
 
     // Vtable dispatch — chat-listbox scroll renderer (slot 4 = +0x10).

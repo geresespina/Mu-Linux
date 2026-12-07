@@ -120,6 +120,7 @@ set(MU_SOURCES
     src/Net/BloodGore.cpp
     src/Net/BijuProcVisuals.cpp
     src/Net/MoveMarkers.cpp
+    src/Net/ZoneVisuals.cpp
     src/Net/Network.cpp
     src/Net/Reconnect.cpp
     src/Net/AutoLogin.cpp
